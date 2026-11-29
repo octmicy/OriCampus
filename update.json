@@ -1,6 +1,6 @@
 {
-  "version": "0.5.6",
-  "url": "https://github.com/octmicy/OriCampus/releases/download/v0.5.6/oricampus-v0.5.6.apk",
-  "fallback_url": "https://cnb.cool/OriCampus/OriCampus/-/releases/download/v0.5.6/oricampus-v0.5.6.apk",
-  "notes": "紧急修复：关闭系统动画时进入主页卡死（轨道光点循环忙等）"
+  "version": "0.5.7",
+  "url": "https://github.com/octmicy/OriCampus/releases/download/v0.5.7/oricampus-v0.5.7.apk",
+  "fallback_url": "https://cnb.cool/OriCampus/OriCampus/-/releases/download/v0.5.7/oricampus-v0.5.7.apk",
+  "notes": "修复请假页滑不动；补齐上传材料（拍照/相册）与获取定位"
 }
