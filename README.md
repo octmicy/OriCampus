@@ -25,6 +25,10 @@
 
 ## 构建
 
+校园地图使用高德 Android SDK。将与包名及签名证书匹配的 Android Key 写入本机 `local.properties` 的 `AMAP_ANDROID_KEY` 项，开启地图和搜索服务。未配置时可通过高德客户端或网页搜索。SDK 原生库支持 arm64-v8a 和 armeabi-v7a。请在高德控制台绑定应用签名，构建后的 Android 客户端会包含该 Key。
+
+首次打开地图需选择是否同意高德隐私说明，可在「地图隐私」中撤回。校内地标来自高德底图标注，周边查询会包含校外结果。收藏点保存在设备上，可再次点星形按钮删除。用户主动点定位才会请求位置权限。
+
 使用 Android Studio 打开本项目。在未跟踪的 local.properties 中配置 PORTAL_KEY 后才能使用校园登录。未配置时仍可编译，登录会提示缺少配置。匿名统计需要 TEL_BASE_URL 和 TEL_KEY，用户同意后才启用。QQ_GROUP 和 AFDIAN_URL 可选，留空会隐藏相应入口。不要提交本地配置和签名文件。
 
 命令行（需 JDK 17 + Android SDK 34）：

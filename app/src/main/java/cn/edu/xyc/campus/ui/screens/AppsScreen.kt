@@ -85,6 +85,7 @@ private val ALLOWED = listOf(
     AppEntry("成绩查询", "成绩查询", R.drawable.app_grades, R.drawable.app_grades_dark, native = true),
     AppEntry("综测计算", "综测计算", R.drawable.app_zongce, R.drawable.app_zongce_dark, native = true),
     AppEntry("今天吃什么", "今天吃什么", R.drawable.app_food, R.drawable.app_food_dark, native = true),
+    AppEntry("校园地图", iconRes = R.drawable.app_map, native = true),
     AppEntry("教务系统", iconRes = R.drawable.app_jwxt, iconDarkRes = R.drawable.app_jwxt_dark),
     AppEntry("我的图书馆", "图书馆电子证", R.drawable.app_library, R.drawable.app_library_dark, finalHash = cn.edu.xyc.campus.data.remote.CredentialLauncher.LIBRARY_ROUTE),
     AppEntry("就业系统", iconRes = R.drawable.app_career, iconDarkRes = R.drawable.app_career_dark),
@@ -103,6 +104,7 @@ private fun telemetryKey(portalName: String): String = when (portalName) {
     "成绩查询" -> "grades"
     "综测计算" -> "zongce"
     "今天吃什么" -> "food"
+    "校园地图" -> "map"
     "教务系统" -> "jwxt"
     "我的图书馆" -> "library"
     "就业系统" -> "career"
@@ -123,6 +125,7 @@ fun AppsScreen(openFoodRequest: Boolean = false, onOpenFoodHandled: () -> Unit =
     var showZongce by remember { mutableStateOf(false) }
     var showGrades by remember { mutableStateOf(false) }
     var showFood by remember { mutableStateOf(false) }
+    var showMap by remember { mutableStateOf(false) }
 
     // 首页「今天吃什么」卡片：切到应用 tab 后直接把转盘页顶出来
     LaunchedEffect(openFoodRequest) {
@@ -268,6 +271,7 @@ fun AppsScreen(openFoodRequest: Boolean = false, onOpenFoodHandled: () -> Unit =
                                             entry.native -> when (entry.portalName) {
                                                 "综测计算" -> showZongce = true
                                                 "今天吃什么" -> showFood = true
+                                                "校园地图" -> showMap = true
                                                 else -> showGrades = true
                                             }
                                             else -> app?.let {
@@ -305,6 +309,8 @@ fun AppsScreen(openFoodRequest: Boolean = false, onOpenFoodHandled: () -> Unit =
             onDismiss = { openTarget = null },
         )
     }
+
+    if (showMap) CampusMapDialog(onDismiss = { showMap = false })
 
     if (showZongce) {
         ZongceScreen(onDismiss = { showZongce = false })

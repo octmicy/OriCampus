@@ -654,6 +654,12 @@ internal fun CourseDetailDialog(
     val (bg, fg) = if (course.isCustom) customCourseColor() else coursePalette()[idx]
     val weekday = DAY_NAMES.getOrElse(course.dayOfWeek - 1) { "周${course.dayOfWeek}" }
     val range = SectionTimes.rangeText(course.startSection, course.endSection, course.room)
+    val building = cn.edu.xyc.campus.data.map.CampusPlaces.building(course.building, course.room)
+    var showMap by remember(course) { mutableStateOf(false) }
+    if (showMap) {
+        CampusMapDialog(initialTerm = building.orEmpty(), onDismiss = { showMap = false })
+        return
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -707,6 +713,9 @@ internal fun CourseDetailDialog(
                     TextButton(onClick = onDelete) {
                         Text("删除", color = MaterialTheme.colorScheme.error)
                     }
+                }
+                if (course.room.isNotBlank() || course.building.isNotBlank()) {
+                    TextButton(onClick = { showMap = true }) { Text(if (building == null) "搜索校区" else "看地图") }
                 }
                 TextButton(onClick = onDismiss) { Text("关闭") }
             }

@@ -32,6 +32,9 @@ android {
         targetSdk = 34
         versionCode = 25
         versionName = "0.5.7"
+        val amapKey = localProp("AMAP_ANDROID_KEY").trim()
+        manifestPlaceholders["amapKey"] = amapKey
+        buildConfigField("boolean", "HAS_AMAP_KEY", amapKey.isNotEmpty().toString())
 
         for (name in listOf("PORTAL_KEY", "QQ_GROUP", "AFDIAN_URL")) {
             buildConfigField("String", name, "\"${localProp(name)}\"")
@@ -71,6 +74,8 @@ android {
         compose = true
         buildConfig = true
     }
+    // 保留两种 ARM 架构，压缩体积较大的地图原生库。
+    packaging.jniLibs.useLegacyPackaging = true
 }
 
 dependencies {
@@ -86,6 +91,7 @@ dependencies {
     implementation(libs.androidx.security.crypto)
     implementation(libs.androidx.glance.appwidget)
     implementation(libs.okhttp)
+    implementation("com.amap.api:3dmap-location-search:11.3.100_loc11.3.101_sea9.8.1")
     implementation("com.github.skydoves:colorpicker-compose:1.1.2")
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.reorderable) // 宫格拖拽重排（Launcher 式跟手 + 让位动画）

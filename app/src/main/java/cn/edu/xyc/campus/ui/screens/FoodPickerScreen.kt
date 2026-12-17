@@ -79,6 +79,8 @@ private val ResultStyle = TextStyle(fontSize = 24.sp, lineHeight = 30.sp, fontWe
  */
 @Composable
 fun FoodPickerScreen(onDismiss: () -> Unit) {
+    var showMap by remember { mutableStateOf(false) }
+    if (showMap) CampusMapDialog(initialTerm = "食堂", onDismiss = { showMap = false })
     val context = LocalContext.current
     val dark = isAppDarkTheme()
     val skin = FoodColors.skin(dark)
@@ -173,6 +175,7 @@ fun FoodPickerScreen(onDismiss: () -> Unit) {
             }
             Text("今天吃什么", style = TitleStyle, color = MaterialTheme.colorScheme.onSurface)
             Spacer(Modifier.weight(1f))
+            androidx.compose.material3.TextButton(onClick = { showMap = true }) { Text("找食堂") }
             Box {
                 IconButton(onClick = { showFilter = true }) {
                     Icon(Icons.Rounded.Tune, contentDescription = "筛选品类")
