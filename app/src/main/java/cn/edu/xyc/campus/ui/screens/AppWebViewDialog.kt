@@ -50,6 +50,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import cn.edu.xyc.campus.data.remote.CampusHttp
+import cn.edu.xyc.campus.ui.components.composeDragScroll
+import androidx.compose.runtime.DisposableEffect
 
 /**
  * 应用内打开第三方系统：走门户跳转登录链（Cookie 由 CampusHttp 同步）。
@@ -69,14 +71,21 @@ internal fun AppWebViewDialog(
     var progress by remember { mutableIntStateOf(0) }
     var currentHost by remember { mutableStateOf("") }
     var menuOpen by remember { mutableStateOf(false) }
-    var zoomReloadedFor by remember { mutableStateOf<String?>(null) }
+    var manualScroll by remember { mutableStateOf(false) }
 
     val primary = MaterialTheme.colorScheme.primary
     val primaryContainer = MaterialTheme.colorScheme.primaryContainer
     val pageBg = MaterialTheme.colorScheme.background
 
     val webView = remember {
-        WebView(context).apply {
+        object : WebView(context) {
+            override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+                if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN && !manualScroll) {
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                }
+                return super.dispatchTouchEvent(event)
+            }
+        }.apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.userAgentString = CampusHttp.MOBILE_UA
@@ -101,188 +110,78 @@ internal fun AppWebViewDialog(
     }
     val handler = remember { Handler(Looper.getMainLooper()) }
 
-    // finalHash 直达（图书馆 libsp SPA，dva+hash 路由）。逆向结论：
-    // 门户 href+ticket 链落地 libsp 后，客户端直接改 hash 会被 credential 页守卫
-    // （登录链未完成时 isEmpty(userInfo) → push /login）弹回首页。
-    // 官方深链协议：SPA 下发的 findConfig.mssoLoginUrl（unified-auth.chaoxing.com 入口，
-    // refer 含 find/sso/login/xyc/1?page=Home），把 page= 换成目标路由再走一遍
-    // → chaoxing 会话复用 → 服务端 302 落地 #/<page>?jwt=... → SPA 正常执行 Junmp
-    // 登录链（写 userInfo）并停在目标路由，无任何守卫问题。
-    // 兜底：mssoLoginUrl 读不到时，轮询 sessionStorage.userInfo（visibilitychange
-    // 触发 SPA 自带 updateUserInfo 补登录）就绪后再 hash 导航。
-    var injectedDone by remember { mutableStateOf(false) }
-    var injectStarted by remember { mutableStateOf(false) }
-    var injectOrigin by remember { mutableStateOf("") }
-    var navAttempts by remember { mutableIntStateOf(0) }
-    var recoverTries by remember { mutableIntStateOf(0) }
-
-    fun injectPage(): String = finalHash?.removePrefix("#")?.trim('/')?.substringBefore('?') ?: ""
-
-    // 兜底：stage 0 = 检查/恢复登录态；stage 2 = hash 导航目标路由并校验
-    fun injectStep(stage: Int) {
-        if (injectedDone || injectOrigin.isEmpty()) return
-        when (stage) {
-            0 -> webView.evaluateJavascript(
-                "JSON.stringify({u:(sessionStorage.getItem('userInfo')||'').length>0," +
-                    "c:document.cookie.indexOf('jwt=')>=0})",
-            ) { v ->
-                android.util.Log.d("XycApp", "libsp login state=$v")
-                val hasUser = v?.contains("\"u\":true") == true
-                val hasJwt = v?.contains("\"c\":true") == true
-                when {
-                    hasUser -> injectStep(2)
-                    // SPA 自带恢复：visibilitychange → updateUserInfo → getLoginUserInfo 补 userInfo，
-                    // 预置 loginNextPath 让恢复流程自己跳到目标路由
-                    hasJwt && recoverTries < 6 -> {
-                        recoverTries++
-                        val page = injectPage()
-                        webView.evaluateJavascript(
-                            "(function(){try{localStorage.setItem('loginNextPath','/$page');" +
-                                "document.dispatchEvent(new Event('visibilitychange'));return 1}catch(e){return 0}})()",
-                            null,
-                        )
-                        handler.postDelayed({ injectStep(0) }, 1500)
-                    }
-                    navAttempts < 4 -> injectStep(2) // 恢复不了也硬试一次
-                }
-            }
-            else -> {
-                navAttempts++
-                val target = injectOrigin + "#" + (finalHash?.removePrefix("#") ?: "")
-                android.util.Log.d("XycApp", "libsp nav attempt $navAttempts: $target")
-                webView.loadUrl(target)
-                handler.postDelayed({
-                    webView.evaluateJavascript("window.location.hash") { h ->
-                        android.util.Log.d("XycApp", "libsp current hash=$h")
-                        if (h?.contains(injectPage()) == true) {
-                            injectedDone = true
-                        } else if (navAttempts < 4) {
-                            injectStep(0)
-                        }
-                    }
-                }, 2200)
-            }
-        }
-    }
-
-    fun verifyHash(attempt: Int, host: String) {
-        if (injectedDone) return
-        handler.postDelayed({
-            if (injectedDone) return@postDelayed
-            webView.evaluateJavascript("window.location.hash") { h ->
-                android.util.Log.d("XycApp", "libsp current hash=$h")
-                when {
-                    h?.contains(injectPage()) == true -> {
-                        injectedDone = true
-                    }
-                    attempt < 2 -> verifyHash(attempt + 1, host)
-                    else -> injectStep(0) // 官方链未达 → 轮询兜底
-                }
-            }
-        }, 3500)
-    }
-
-    fun startOfficialDeepLink(host: String) {
-        val page = injectPage()
-        if (page.isEmpty()) return
-        // 从 SPA 配置里取官方 SSO 入口（学校下发的 findConfig），替换 page= 为目标路由
-        webView.evaluateJavascript(
-            "(function(){try{return JSON.parse(localStorage.getItem('findConfig')||'{}').mssoLoginUrl||''}catch(e){return ''}})()",
+    /** 借阅同步：同源 fetch 借阅列表（jwtOpacAuth 会话）→ 落盘 → 临期通知 */
+    fun syncBorrows(view: WebView) {
+        view.evaluateJavascript(
+            "(function(){try{var h=sessionStorage.getItem('jwtHeader');var hd={};if(h&&sessionStorage.getItem('jwt')){hd[h]=sessionStorage.getItem('jwt')}" +
+                "return fetch('/find/loanInfo/loanList',{method:'POST',credentials:'include',headers:Object.assign({'Content-Type':'application/json'},hd),body:JSON.stringify({page:1,rows:50})})" +
+                ".then(function(r){return r.text()}).catch(function(e){return 'ERR:'+e.message})}catch(e){return 'CERR:'+e.message}})()",
         ) { v ->
-            val sso = v?.trim()?.removeSurrounding("\"")?.takeIf { it.startsWith("http") }
-            if (sso != null && sso.contains("page=")) {
-                val target = sso.replace(Regex("page=[A-Za-z0-9_]+"), "page=$page")
-                android.util.Log.d("XycApp", "libsp official sso: $target")
-                webView.loadUrl(target)
-                verifyHash(1, host)
-            } else {
-                android.util.Log.d("XycApp", "libsp no mssoLoginUrl, fallback polling")
-                injectOrigin = "https://$host/"
-                injectStep(0)
+            val text = v?.trim()?.removeSurrounding("\"") ?: return@evaluateJavascript
+            if (text.startsWith("ERR") || text.startsWith("CERR")) {
+                android.util.Log.d("XycApp", "borrows sync failed: $text")
+                return@evaluateJavascript
             }
+            cn.edu.xyc.campus.data.local.BorrowStore.save(context, text)
+            cn.edu.xyc.campus.data.reminder.BorrowReminder.checkDue(context, text)
         }
     }
 
-    webView.webChromeClient = object : WebChromeClient() {
-        override fun onProgressChanged(view: WebView?, newProgress: Int) {
-            progress = newProgress
-        }
+    val library = remember(webView) {
+        LibraryNavigation(webView, handler, finalHash) { syncBorrows(webView) }
     }
-    webView.webViewClient = object : WebViewClient() {
-        override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
-            currentHost = runCatching { Uri.parse(url.orEmpty()).host }.getOrNull().orEmpty()
-            // 注意：不重置 zoomReloadedFor——同一 URL 只允许一次缩放重载，否则与深链导航互相触发死循环
-        }
 
-        override fun onPageFinished(view: WebView, url: String?) {
-            url ?: return
-            // 强制可缩放：页面 viewport 带 user-scalable=no / maximum-scale 限制时改写并重载一次
-            view.evaluateJavascript(
-                "(function(){try{var ms=document.querySelectorAll('meta[name=viewport]');var ch=0;" +
-                    "for(var i=0;i<ms.length;i++){var c=ms[i].getAttribute('content')||'';" +
-                    "var nc=c.replace(/user-scalable\\s*=\\s*no/ig,'user-scalable=yes').replace(/maximum-scale\\s*=\\s*[\\\\d.]+/ig,'maximum-scale=10');" +
-                    "if(nc!==c){ms[i].setAttribute('content',nc);ch++}}return 'patched:'+ch}catch(e){return 'ERR'}})()",
-            ) { v ->
-                android.util.Log.d("XycApp", "viewport patch: $v")
-                if (v?.contains("patched:0") == false && zoomReloadedFor != url) {
-                    zoomReloadedFor = url
-                    view.post { view.reload() }
+    DisposableEffect(webView, library) {
+        webView.webChromeClient = object : WebChromeClient() {
+            override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                progress = newProgress
+            }
+        }
+        webView.webViewClient = object : WebViewClient() {
+            override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                currentHost = Uri.parse(url.orEmpty()).host.orEmpty()
+                handler.removeCallbacksAndMessages(null)
+            }
+
+            override fun onPageFinished(view: WebView, url: String?) {
+                if (url == null || url != view.url) return
+                val host = Uri.parse(url).host.orEmpty()
+                if (library.onPageFinished(host)) return
+
+                // 直接修改视口，重新加载会中断表单和单点登录。
+                view.evaluateJavascript(
+                    """
+                    document.querySelectorAll('meta[name=viewport]').forEach(function(meta) {
+                        meta.content = meta.content.replace(/user-scalable\s*=\s*(no|0)/ig, 'user-scalable=yes')
+                            .replace(/maximum-scale\s*=\s*[\d.]+/ig, 'maximum-scale=10');
+                    });
+                    """.trimIndent(), null,
+                )
+                // 只修复高度确实塌陷的正方页面，保留正常页面的内部滚动区域。
+                if (host == CampusHttp.JWXT_HOST) {
+                    handler.postDelayed({
+                        view.evaluateJavascript(
+                            """
+                            (function() {
+                                var b = document.body, content = document.querySelector('.mui-content');
+                                if (!b || !content || (b.offsetHeight && content.offsetHeight)) return;
+                                document.documentElement.style.height = b.style.height = content.style.height = 'auto';
+                                b.style.overflowY = 'auto';
+                                var sc = document.querySelector('.mui-scroll-wrapper');
+                                if (sc) sc.style.height = 'auto';
+                            })();
+                            """.trimIndent(), null,
+                        )
+                    }, 1200)
                 }
             }
-            // 登录链落地图书馆域（任何 libsp 子域）后启动直达；只启动一次，
-            // 避免 loadUrl 触发的 onPageFinished 重复排队
-            val host = runCatching { Uri.parse(url).host.orEmpty() }.getOrNull().orEmpty()
-            android.util.Log.d("XycApp", "libsp page finished url=$url")
-            if (finalHash != null && !injectStarted && host.endsWith("libsp.cn")) {
-                injectStarted = true
-                // 【调研桩】借阅列表接口探测（拿到真实返回结构后移除）
-                handler.postDelayed({
-                    view.evaluateJavascript(
-                        "(function(){try{var h=sessionStorage.getItem('jwtHeader');var hd={};if(h&&sessionStorage.getItem('jwt')){hd[h]=sessionStorage.getItem('jwt')}" +
-                            "return fetch('/find/loanInfo/loanList',{method:'POST',credentials:'include',headers:Object.assign({'Content-Type':'application/json'},hd),body:JSON.stringify({page:1,rows:50})})" +
-                            ".then(function(r){return r.text()}).then(function(t){return 'OK:'+t.substring(0,3500)}).catch(function(e){return 'ERR:'+e.message})}catch(e){return 'CERR:'+e.message}})()",
-                    ) { v -> android.util.Log.d("XycApp", "libsp loanList: $v") }
-                }, 12000)
-                // 【调研桩】Dump 页面链接（借阅列表路由发现用，发布版可移除）
-                handler.postDelayed({
-                    view.evaluateJavascript(
-                        "(function(){try{var out=[];document.querySelectorAll('a').forEach(function(a){var h=a.getAttribute('href');if(h&&h.length>1)out.push(h+' | '+(a.innerText||'').trim().substring(0,16))});return out.join('|§|').substring(0,3000)}catch(e){return 'ERR'}})()",
-                    ) { v -> android.util.Log.d("XycApp", "libsp links: $v") }
-                }, 6000)
-                // 已在目标路由（链路未来变化直达）就无需处理
-                if (url.contains("#/" + injectPage())) {
-                    injectedDone = true
-                } else {
-                    handler.postDelayed({ startOfficialDeepLink(host) }, 800)
-                }
-            }
-            // 兼容补丁：正方移动端页面在 WebView 下 body/.mui-content 高度塌陷为 0，
-            // 文档不可滚动 → 首屏之外的成绩看不到（实测 DevTools: body h=0、docScrollH=innerHeight）。
-            // 延迟到页面 JS 初始化后检测，确认塌陷才把高度链改回 auto 恢复滚动。
-            if (host.endsWith("xyc.edu.cn")) {
-                handler.postDelayed({
-                    view.evaluateJavascript(
-                        "(function(){try{" +
-                            "var de=document.documentElement,b=document.body;" +
-                            "if(!b) return 'no-body';" +
-                            "if(b.getBoundingClientRect().height===0||document.documentElement.scrollHeight<=innerHeight){" +
-                            "de.style.height='auto';" +
-                            "b.style.height='auto';b.style.overflowY='auto';" +
-                            "var mc=document.querySelector('.mui-content');if(mc)mc.style.height='auto';" +
-                            "var sc=document.querySelector('.mui-scroll-wrapper');if(sc)sc.style.height='auto';" +
-                            "return 'patched:'+document.documentElement.scrollHeight" +
-                            "} return 'skip'}catch(e){return 'err:'+e.message}})()",
-                    ) { v -> android.util.Log.d("XycApp", "body-collapse patch: $v") }
-                }, 1200)
-            }
-            // 【调研桩】图书馆页面文本Dump（借阅数据结构分析用，发布版可移除）
-            if (host.endsWith("libsp.cn")) {
-                handler.postDelayed({
-                    view.evaluateJavascript(
-                        "(function(){try{return document.body.innerText.substring(0,4000)}catch(e){return 'ERR:'+e.message}})()",
-                    ) { v -> android.util.Log.d("XycApp", "libsp page text: $v") }
-                }, 8000)
-            }
+        }
+        onDispose {
+            webView.webViewClient = WebViewClient()
+            webView.webChromeClient = null
+            handler.removeCallbacksAndMessages(null)
+            webView.stopLoading()
+            webView.destroy()
         }
     }
 
@@ -291,9 +190,9 @@ internal fun AppWebViewDialog(
         webView.loadUrl(url)
     }
 
-    // 返回 = 网页有历史先回退上一页；到底了才关闭窗口（系统返回键与顶栏按钮同逻辑）
+    // 电子证直接关闭，避免返回到中间认证页。
     fun goBackOrClose() {
-        if (webView.canGoBack()) webView.goBack() else onDismiss()
+        if (finalHash == null && webView.canGoBack()) webView.goBack() else onDismiss()
     }
 
     Dialog(
@@ -321,7 +220,7 @@ internal fun AppWebViewDialog(
                     IconButton(onClick = { goBackOrClose() }) {
                         Icon(
                             Icons.AutoMirrored.Rounded.ArrowBack,
-                            if (webView.canGoBack()) "返回上一页" else "关闭",
+                            if (finalHash == null && webView.canGoBack()) "返回上一页" else "关闭",
                             tint = MaterialTheme.colorScheme.onPrimary,
                         )
                     }
@@ -356,6 +255,22 @@ internal fun AppWebViewDialog(
                             onDismissRequest = { menuOpen = false },
                         ) {
                             DropdownMenuItem(
+                                text = { Text(if (manualScroll) "恢复原生滚动" else "切换兼容滚动") },
+                                onClick = {
+                                    menuOpen = false
+                                    manualScroll = !manualScroll
+                                },
+                            )
+                            if (finalHash != null) {
+                                DropdownMenuItem(
+                                    text = { Text("重新打开电子证") },
+                                    onClick = {
+                                        menuOpen = false
+                                        library.openMobile()
+                                    },
+                                )
+                            }
+                            DropdownMenuItem(
                                 text = { Text("用浏览器打开") },
                                 leadingIcon = {
                                     Icon(Icons.Rounded.OpenInBrowser, contentDescription = null)
@@ -382,7 +297,7 @@ internal fun AppWebViewDialog(
                 }
             }
 
-            Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().then(if (manualScroll) Modifier.composeDragScroll(webView) else Modifier)) {
                 AndroidView(
                     factory = { webView },
                     modifier = Modifier.fillMaxSize(),

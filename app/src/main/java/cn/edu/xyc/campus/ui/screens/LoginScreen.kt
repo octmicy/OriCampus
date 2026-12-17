@@ -2,6 +2,18 @@ package cn.edu.xyc.campus.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
+import android.text.method.PasswordTransformationMethod
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.widget.EditText
+import androidx.compose.foundation.border
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.viewinterop.AndroidView
 import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -19,7 +31,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Visibility
@@ -30,7 +41,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -46,9 +56,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -107,14 +114,11 @@ fun LoginScreen(
         }
     }
 
+    val palette = cn.edu.xyc.campus.ui.theme.rememberOrbitPalette()
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color(0xFFDCE9FF), Color(0xFFF3F8FF), Color(0xFFFFFFFF)),
-                ),
-            ),
+            .background(Brush.verticalGradient(listOf(palette.bgTop, palette.bgBottom))),
     ) {
         Column(
             modifier = Modifier
@@ -138,10 +142,10 @@ fun LoginScreen(
                 "原点助手",
                 fontSize = 30.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color(0xFF173A6B),
+                color = palette.textPrimary,
             )
             Text(
-                "校园服务",
+                "新余学院校园服务",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -165,32 +169,26 @@ fun LoginScreen(
             }
 
             Spacer(Modifier.height(32.dp))
-            OutlinedTextField(
+            PortalField(
+                label = "学号",
                 value = studentId,
                 onValueChange = { studentId = it },
-                label = { Text("学号") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth(),
+                autofillHint = android.view.View.AUTOFILL_HINT_USERNAME,
+                inputType = android.text.InputType.TYPE_CLASS_NUMBER,
+                imeAction = android.view.inputmethod.EditorInfo.IME_ACTION_NEXT,
             )
             Spacer(Modifier.height(4.dp))
-            OutlinedTextField(
+            PortalField(
+                label = "移动门户密码",
                 value = password,
                 onValueChange = { password = it },
-                label = { Text("门户密码") },
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp),
-                visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                trailingIcon = {
-                    IconButton(onClick = { showPassword = !showPassword }) {
-                        Icon(
-                            if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                            contentDescription = null,
-                        )
-                    }
-                },
-                modifier = Modifier.fillMaxWidth(),
+                autofillHint = android.view.View.AUTOFILL_HINT_PASSWORD,
+                inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                    android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD,
+                imeAction = android.view.inputmethod.EditorInfo.IME_ACTION_DONE,
+                password = true,
+                showPassword = showPassword,
+                onTogglePassword = { showPassword = !showPassword },
             )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -243,6 +241,89 @@ fun LoginScreen(
                 },
             )
             Spacer(Modifier.height(20.dp))
+        }
+    }
+}
+
+/**
+ * 登录输入框：原生 EditText + Compose 外观。
+ *
+ * 用 EditText 而不是 OutlinedTextField，是为了让 Android 自带的密码机制真正生效：
+ * `setAutofillHints(USERNAME / PASSWORD)` + `IMPORTANT_FOR_AUTOFILL_YES` 之后，
+ * 系统密码管理器（Google 自动填充、厂商密码本）会识别这是一组登录凭据，弹出填充建议；
+ * 密码框再用 TYPE_TEXT_VARIATION_PASSWORD，键盘也会切到密码布局。
+ * （Compose 1.7 的 TextField 还没有公开 contentType 语义，拿不到系统自动填充。）
+ */
+@Composable
+private fun PortalField(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    autofillHint: String,
+    inputType: Int,
+    imeAction: Int,
+    password: Boolean = false,
+    showPassword: Boolean = true,
+    onTogglePassword: (() -> Unit)? = null,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val density = LocalDensity.current
+    val onValue by rememberUpdatedState(onValueChange)
+    val padH = with(density) { 16.dp.roundToPx() }
+    val padV = with(density) { 15.dp.roundToPx() }
+    val padEnd = with(density) { (if (password) 44.dp else 16.dp).roundToPx() }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(56.dp)
+            .background(scheme.surfaceVariant.copy(alpha = 0.22f), RoundedCornerShape(14.dp))
+            .border(1.dp, scheme.outline.copy(alpha = 0.45f), RoundedCornerShape(14.dp)),
+    ) {
+        AndroidView(
+            factory = { ctx ->
+                EditText(ctx).apply {
+                    setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                    hint = label
+                    textSize = 16f
+                    isSingleLine = true
+                    this.inputType = inputType
+                    this.imeOptions = imeAction
+                    setAutofillHints(autofillHint)
+                    importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_YES
+                    setPadding(padH, padV, padEnd, padV)
+                    addTextChangedListener(object : TextWatcher {
+                        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+                        override fun afterTextChanged(s: Editable?) {
+                            onValue(s?.toString().orEmpty())
+                        }
+                    })
+                }
+            },
+            update = { et ->
+                et.setTextColor(scheme.onSurface.toArgb())
+                et.setHintTextColor(scheme.onSurfaceVariant.toArgb())
+                et.transformationMethod =
+                    if (password && !showPassword) PasswordTransformationMethod.getInstance() else null
+                if (et.text.toString() != value) {
+                    et.setText(value)
+                    et.setSelection(et.text.length)
+                }
+            },
+            modifier = Modifier.fillMaxSize(),
+        )
+        if (password) {
+            IconButton(
+                onClick = { onTogglePassword?.invoke() },
+                modifier = Modifier.align(Alignment.CenterEnd),
+            ) {
+                Icon(
+                    if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                    contentDescription = null,
+                    tint = scheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

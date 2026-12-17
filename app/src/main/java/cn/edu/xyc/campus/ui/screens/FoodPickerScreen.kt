@@ -35,7 +35,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -43,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -272,7 +275,29 @@ fun FoodPickerScreen(onDismiss: () -> Unit) {
                     )
                 }
             } else {
-                ResultCard(picked, dark)
+                // 结果落定：从 0.86 弹到 1.0，spring 回弹；减少动画时直出
+                val pop = remember { androidx.compose.animation.core.Animatable(if (cn.edu.xyc.campus.ui.anim.Motion.reduce) 1f else 0.86f) }
+                LaunchedEffect(picked.id) {
+                    if (!cn.edu.xyc.campus.ui.anim.Motion.reduce) {
+                        pop.snapTo(0.86f)
+                        pop.animateTo(
+                            targetValue = 1f,
+                            animationSpec = androidx.compose.animation.core.spring(
+                                dampingRatio = 0.5f,
+                                stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow,
+                            ),
+                        )
+                    }
+                }
+                Box(
+                    Modifier.graphicsLayer {
+                        scaleX = pop.value
+                        scaleY = pop.value
+                        alpha = pop.value.coerceIn(0f, 1f)
+                    },
+                ) {
+                    ResultCard(picked, dark)
+                }
             }
         }
 

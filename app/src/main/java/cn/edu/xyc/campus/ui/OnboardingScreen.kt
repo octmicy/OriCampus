@@ -54,6 +54,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun OnboardingScreen(onDone: () -> Unit) {
     val context = LocalContext.current
+    val palette = cn.edu.xyc.campus.ui.theme.rememberOrbitPalette()
     val scope = rememberCoroutineScope()
     var page by rememberSaveable { mutableStateOf(0) }
     val pagerState = rememberPagerState(initialPage = 0) { 3 }
@@ -63,7 +64,7 @@ fun OnboardingScreen(onDone: () -> Unit) {
         Modifier
             .fillMaxSize()
             .background(
-                Brush.verticalGradient(listOf(Color(0xFFDCE9FF), Color(0xFFF3F8FF), Color(0xFFFFFFFF))),
+                Brush.verticalGradient(listOf(palette.bgTop, palette.bgBottom)),
             )
             .statusBarsPadding()
             .padding(24.dp),
@@ -95,9 +96,9 @@ fun OnboardingScreen(onDone: () -> Unit) {
                         modifier = Modifier.size(150.dp),
                     )
                     Spacer(Modifier.height(18.dp))
-                    Text("原点助手", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Color(0xFF173A6B))
+                    Text("原点助手", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
                     Text(
-                        "校园服务",
+                        "新余学院校园服务",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -140,7 +141,7 @@ fun OnboardingScreen(onDone: () -> Unit) {
                         )
                     }
                     Spacer(Modifier.height(18.dp))
-                    Text("数据只属于你", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color(0xFF173A6B))
+                    Text("数据只属于你", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
                     Spacer(Modifier.height(12.dp))
                     Text(
                         "使用学校门户账号登录\n账号密码仅加密保存在本机\n所有数据只与学校官方服务器通信\n开源项目，欢迎在 GitHub 关注我们",

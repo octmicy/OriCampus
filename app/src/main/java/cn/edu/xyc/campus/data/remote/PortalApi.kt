@@ -47,6 +47,9 @@ object PortalApi {
      */
     suspend fun login(account: String, password: String): LoginResult = withContext(Dispatchers.IO) {
         try {
+            check(cn.edu.xyc.campus.BuildConfig.PORTAL_KEY.isNotBlank()) {
+                "此构建缺少门户登录配置 PORTAL_KEY"
+            }
             val enc = CryptoUtil.reEncrypt(account, password)
             val form = FormBody.Builder()
                 .add("userDevice", account + System.currentTimeMillis())

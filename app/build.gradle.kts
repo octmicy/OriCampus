@@ -14,7 +14,7 @@ val keystoreProps = Properties().apply {
 }
 
 // 遥测参数从 local.properties 读（已在 .gitignore 里），构建期注入 BuildConfig；
-// 构建期注入的配置项，缺省为空。
+// 缺省为空串 → Telemetry 自动停用，不会因为忘配就崩。
 val localProps = Properties().apply {
     val f = rootProject.file("local.properties")
     if (f.exists()) f.inputStream().use { load(it) }
@@ -30,8 +30,14 @@ android {
         applicationId = "cn.edu.xyc.campus"
         minSdk = 26
         targetSdk = 34
-        versionCode = 17
-        versionName = "0.4.2"
+        versionCode = 25
+        versionName = "0.5.7"
+
+        for (name in listOf("PORTAL_KEY", "QQ_GROUP", "AFDIAN_URL")) {
+            buildConfigField("String", name, "\"${localProp(name)}\"")
+        }
+        buildConfigField("String", "TEL_BASE_URL", "\"${localProp("TEL_BASE_URL")}\"")
+        buildConfigField("String", "TEL_KEY", "\"${localProp("TEL_KEY")}\"")
     }
 
     signingConfigs {
@@ -80,6 +86,7 @@ dependencies {
     implementation(libs.androidx.security.crypto)
     implementation(libs.androidx.glance.appwidget)
     implementation(libs.okhttp)
+    implementation("com.github.skydoves:colorpicker-compose:1.1.2")
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.reorderable) // 宫格拖拽重排（Launcher 式跟手 + 让位动画）
     debugImplementation(libs.androidx.ui.tooling)

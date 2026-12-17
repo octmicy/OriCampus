@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import cn.edu.xyc.campus.ui.components.OrbitLoading
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -352,11 +353,11 @@ fun ScheduleScreen() {
                         Toast.makeText(context, "导出失败，请重试", Toast.LENGTH_SHORT).show()
                     }
                 }
-            }) { Icon(Icons.Rounded.IosShare, "导出课表图片") }
+            }) { Icon(Icons.Rounded.IosShare, "导出课表图片", tint = MaterialTheme.colorScheme.onSurface) }
             IconButton(onClick = { showAddCourse = true }) {
-                Icon(Icons.Rounded.Add, "添加自定义课程")
+                Icon(Icons.Rounded.Add, "添加自定义课程", tint = MaterialTheme.colorScheme.onSurface)
             }
-            IconButton(onClick = { reloadKey++ }) { Icon(Icons.Rounded.Refresh, "刷新") }
+            IconButton(onClick = { reloadKey++ }) { Icon(Icons.Rounded.Refresh, "刷新", tint = MaterialTheme.colorScheme.onSurface) }
         }
 
         // 周次行（实时跟随拖动）
@@ -370,7 +371,7 @@ fun ScheduleScreen() {
                 onClick = { scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) } },
                 enabled = pagerState.currentPage > 0,
             ) {
-                Icon(Icons.AutoMirrored.Rounded.NavigateBefore, "上一周")
+                Icon(Icons.AutoMirrored.Rounded.NavigateBefore, "上一周", tint = MaterialTheme.colorScheme.onSurface)
             }
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -412,7 +413,7 @@ fun ScheduleScreen() {
                 },
                 enabled = weeks.isEmpty() || pagerState.currentPage < weeks.size - 1,
             ) {
-                Icon(Icons.AutoMirrored.Rounded.NavigateNext, "下一周")
+                Icon(Icons.AutoMirrored.Rounded.NavigateNext, "下一周", tint = MaterialTheme.colorScheme.onSurface)
             }
         }
 
@@ -440,14 +441,14 @@ fun ScheduleScreen() {
             }
             listOf("一", "二", "三", "四", "五", "六", "日").forEach {
                 Box(Modifier.weight(1f).height(28.dp), contentAlignment = Alignment.Center) {
-                    Text(it, style = MaterialTheme.typography.labelMedium)
+                    Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface)
                 }
             }
         }
 
         when {
             initialLoading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
+                OrbitLoading(size = 46.dp)
             }
             error != null -> ErrorPane(error!!, onRetry = { reloadKey++ })
             else -> HorizontalPager(

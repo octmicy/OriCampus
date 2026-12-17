@@ -60,7 +60,19 @@ object ThemeStore {
 
     private const val ACTIVE_FILE = "theme_active.json"
 
+    val accent = mutableStateOf<Int?>(null)
+
+    fun setAccent(context: Context, color: Int?) {
+        val prefs = context.getSharedPreferences("theme_mode", Context.MODE_PRIVATE)
+        val editor = prefs.edit()
+        if (color == null) editor.remove("accent") else editor.putInt("accent", color)
+        editor.apply()
+        accent.value = color
+    }
+
     fun init(context: Context) {
+        val prefs = context.getSharedPreferences("theme_mode", Context.MODE_PRIVATE)
+        accent.value = if (prefs.contains("accent")) prefs.getInt("accent", 0) else null
         synchronized(active) {
             if (active.value != null) return
             runCatching {
@@ -104,6 +116,7 @@ object ThemeStore {
 
     fun resetDefault(context: Context) {
         runCatching { File(context.filesDir, ACTIVE_FILE).delete() }
+        setAccent(context, null)
         active.value = null
     }
 
@@ -145,7 +158,13 @@ object ThemeStore {
         }
         val colors = mutableMapOf<String, String>()
         themeJson.optJSONObject("colors")?.let { obj ->
-            obj.keys().forEach { k -> colors[k] = obj.getString(k) }
+            obj.keys().forEach { k ->
+                val value = obj.getString(k)
+                require(runCatching { android.graphics.Color.parseColor(value) }.isSuccess) {
+                    "颜色 $k 格式错误，请使用 #RRGGBB 或 #AARRGGBB"
+                }
+                colors[k] = value
+            }
         }
 
         // 落盘
@@ -164,6 +183,7 @@ object ThemeStore {
             .put("icons", org.json.JSONObject(icons))
         File(context.filesDir, ACTIVE_FILE).writeText(activeObj.toString())
 
+        setAccent(context, null)
         synchronized(active) {
             active.value = ThemeConfig(
                 name = name,

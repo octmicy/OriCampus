@@ -3,4 +3,8 @@
     <cache-path
         name="export"
         path="export/" />
+    <!-- 请假材料拍照的临时文件（WebView onShowFileChooser 相机链路） -->
+    <cache-path
+        name="camera"
+        path="camera/" />
 </paths>

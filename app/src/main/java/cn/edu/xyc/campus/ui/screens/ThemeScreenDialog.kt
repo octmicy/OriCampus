@@ -24,6 +24,14 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.toArgb
+import cn.edu.xyc.campus.ui.theme.activeAccent
+import com.github.skydoves.colorpicker.compose.BrightnessSlider
+import com.github.skydoves.colorpicker.compose.HsvColorPicker
+import com.github.skydoves.colorpicker.compose.rememberColorPickerController
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -37,6 +45,9 @@ import cn.edu.xyc.campus.data.local.ThemeStore
 internal fun ThemeScreenDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
     val theme by ThemeStore.active
+    val accent by ThemeStore.accent
+    val initial = activeAccent() ?: MaterialTheme.colorScheme.primary
+    var selected by remember(theme, accent) { mutableStateOf(initial) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
             ThemeStore.importZip(context, uri)
@@ -64,7 +75,8 @@ internal fun ThemeScreenDialog(onDismiss: () -> Unit) {
             }
             Spacer(Modifier.height(8.dp))
             Text(
-                "当前主题：${theme?.name ?: "默认（校色蓝）"}",
+                if (accent != null) "当前主题：${theme?.name ?: "默认"} · 自选色"
+                else "当前主题：${theme?.name ?: "默认（校色蓝）"}",
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
             )
@@ -79,19 +91,43 @@ internal fun ThemeScreenDialog(onDismiss: () -> Unit) {
             }
             Spacer(Modifier.height(12.dp))
             Text(
-                "支持导入 zip 主题包：包内放一个 theme.json（描述配色与图标映射）和若干 png 图片，" +
-                    "可替换底部导航图标、登录页形象、默认头像与全局配色。具体格式见项目 README「主题格式」。",
+                "自选主色会改变首页、底栏和按钮。深浅模式会自动调整明暗，导入主题包后使用包内配色。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Spacer(Modifier.height(16.dp))
+            androidx.compose.runtime.key(theme, accent) {
+                val controller = rememberColorPickerController()
+                HsvColorPicker(
+                    modifier = Modifier.fillMaxWidth().height(190.dp).padding(12.dp),
+                    controller = controller,
+                    initialColor = initial,
+                    onColorChanged = { if (it.fromUser) selected = it.color },
+                )
+                BrightnessSlider(
+                    modifier = Modifier.fillMaxWidth().height(28.dp),
+                    controller = controller,
+                    initialColor = initial,
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Spacer(Modifier.height(28.dp).weight(1f).background(selected, RoundedCornerShape(8.dp)))
+                Text("  #%06X  ".format(selected.toArgb() and 0xFFFFFF))
+                Button(onClick = { ThemeStore.setAccent(context, selected.toArgb()) }) { Text("应用主色") }
+            }
+            if (accent != null) {
+                OutlinedButton(onClick = { ThemeStore.setAccent(context, null) }, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (theme == null) "清除自选色" else "使用主题包配色")
+                }
+            }
+            Spacer(Modifier.height(8.dp))
             Button(onClick = { picker.launch("*/*") }, modifier = Modifier.fillMaxWidth()) {
                 Text("导入主题包（zip）")
             }
             Spacer(Modifier.height(8.dp))
             OutlinedButton(
                 onClick = { ThemeStore.resetDefault(context) },
-                enabled = theme != null,
+                enabled = theme != null || accent != null,
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("恢复默认主题") }
         }

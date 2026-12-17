@@ -4,6 +4,7 @@ import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -25,6 +26,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
+import cn.edu.xyc.campus.ui.anim.staggeredAppear
+import cn.edu.xyc.campus.ui.components.OrbitLoading
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -61,6 +64,7 @@ import cn.edu.xyc.campus.data.local.ScheduleCache
 import cn.edu.xyc.campus.data.model.ThirdApp
 import cn.edu.xyc.campus.data.remote.PortalApi
 import cn.edu.xyc.campus.data.remote.SessionStore
+import cn.edu.xyc.campus.data.remote.Telemetry
 import cn.edu.xyc.campus.data.remote.ticketUrl
 import cn.edu.xyc.campus.ui.theme.isAppDarkTheme
 import sh.calvin.reorderable.ReorderableItem
@@ -82,6 +86,7 @@ private val ALLOWED = listOf(
     AppEntry("综测计算", "综测计算", R.drawable.app_zongce, R.drawable.app_zongce_dark, native = true),
     AppEntry("今天吃什么", "今天吃什么", R.drawable.app_food, R.drawable.app_food_dark, native = true),
     AppEntry("教务系统", iconRes = R.drawable.app_jwxt, iconDarkRes = R.drawable.app_jwxt_dark),
+    AppEntry("我的图书馆", "图书馆电子证", R.drawable.app_library, R.drawable.app_library_dark, finalHash = cn.edu.xyc.campus.data.remote.CredentialLauncher.LIBRARY_ROUTE),
     AppEntry("就业系统", iconRes = R.drawable.app_career, iconDarkRes = R.drawable.app_career_dark),
     AppEntry("毕业生离校系统", iconRes = R.drawable.app_graduate, iconDarkRes = R.drawable.app_graduate_dark),
     AppEntry("学工系统", iconRes = R.drawable.app_xg, iconDarkRes = R.drawable.app_xg_dark),
@@ -89,6 +94,23 @@ private val ALLOWED = listOf(
 )
 
 private data class OpenTarget(val name: String, val url: String, val finalHash: String?)
+
+/**
+ * 遥测用的稳定入口 key：英文、只增不改，中文名留给看板映射。
+ * 入口增删时改这里，不要改词表里的旧值。
+ */
+private fun telemetryKey(portalName: String): String = when (portalName) {
+    "成绩查询" -> "grades"
+    "综测计算" -> "zongce"
+    "今天吃什么" -> "food"
+    "教务系统" -> "jwxt"
+    "我的图书馆" -> "library"
+    "就业系统" -> "career"
+    "毕业生离校系统" -> "graduate"
+    "学工系统" -> "xg"
+    "网络教学系统" -> "online"
+    else -> "other"
+}
 
 @Composable
 fun AppsScreen(openFoodRequest: Boolean = false, onOpenFoodHandled: () -> Unit = {}) {
@@ -186,7 +208,7 @@ fun AppsScreen(openFoodRequest: Boolean = false, onOpenFoodHandled: () -> Unit =
         )
         when {
             loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
+                OrbitLoading(size = 46.dp)
             }
             else -> {
                 // 门户加载失败时仅提示，不影响原生入口与已匹配应用展示
@@ -223,13 +245,18 @@ fun AppsScreen(openFoodRequest: Boolean = false, onOpenFoodHandled: () -> Unit =
                         horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
                         verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(16.dp),
                     ) {
-                        itemsIndexed(displayApps, key = { _, item -> item.first.portalName }) { _, item ->
+                        itemsIndexed(displayApps, key = { _, item -> item.first.portalName }) { index, item ->
                             ReorderableItem(reorderableLazyGridState, key = item.first.portalName) { isDragging ->
                                 AppCell(
                                     entry = item.first,
                                     isDragging = isDragging,
                                     onClick = {
                                         val (entry, app) = item
+                                        Telemetry.entryOpen(
+                                            entry = telemetryKey(entry.portalName),
+                                            kind = if (entry.native) "native" else "portal",
+                                            source = "grid",
+                                        )
                                         when {
                                             entry.comingSoon -> {
                                                 Toast.makeText(
@@ -249,7 +276,7 @@ fun AppsScreen(openFoodRequest: Boolean = false, onOpenFoodHandled: () -> Unit =
                                         }
                                     },
                                     // 长按启动拖拽；松手时把最终顺序落盘（随进程重建恢复）
-                                    modifier = Modifier.longPressDraggableHandle(
+                                    modifier = Modifier.staggeredAppear(index).longPressDraggableHandle(
                                         onDragStarted = {
                                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                         },
@@ -330,6 +357,16 @@ private fun AppCell(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val pressScale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (pressed && !cn.edu.xyc.campus.ui.anim.Motion.reduce) 0.96f else 1f,
+        animationSpec = androidx.compose.animation.core.spring(
+            dampingRatio = 0.55f,
+            stiffness = androidx.compose.animation.core.Spring.StiffnessMedium,
+        ),
+        label = "cellPress",
+    )
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
@@ -337,12 +374,12 @@ private fun AppCell(
             .zIndex(if (isDragging) 1f else 0f)
             .graphicsLayer {
                 // 拖拽中轻微放大提层，配合库的跟手插值
-                val s = if (isDragging) 1.06f else 1f
+                val s = if (isDragging) 1.06f else pressScale
                 scaleX = s
                 scaleY = s
             }
             .clip(RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(4.dp),
     ) {
         // 图标卡片托底：浅色白底 / 深色深灰黑底（贴纸四边透明，底色即观感背景）
@@ -358,9 +395,7 @@ private fun AppCell(
             contentAlignment = Alignment.Center,
         ) {
             Image(
-                painter = androidx.compose.ui.res.painterResource(
-                    if (isAppDarkTheme()) entry.iconDarkRes else entry.iconRes,
-                ),
+                painter = androidx.compose.ui.res.painterResource(if (isAppDarkTheme()) entry.iconDarkRes else entry.iconRes),
                 contentDescription = entry.label,
                 modifier = Modifier.fillMaxSize(),
             )

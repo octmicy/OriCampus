@@ -180,7 +180,8 @@ class TodayWidget : GlanceAppWidget() {
                 .cornerRadius(16.dp)
                 .clickable(
                     actionStartActivity(
-                        Intent(LocalContext.current, MainActivity::class.java),
+                        Intent(LocalContext.current, MainActivity::class.java)
+                            .putExtra(MainActivity.EXTRA_OPEN_SCHEDULE, true),
                     ),
                 )
                 .padding(if (compact) 6.dp else 10.dp),
@@ -392,12 +393,12 @@ class TodayWidget : GlanceAppWidget() {
                 }
             }
             return WColors(
-                bg = c("widgetBg", "#E8F1FF", "#171C25"),
-                card = c("widgetCard", "#FFFFFF", "#232B38"),
-                primary = c("widgetPrimary", "#1D3F8C", "#ADC6FF"),
-                secondary = c("widgetSecondary", "#6B7B99", "#9FAEC7"),
-                textDark = c("widgetText", "#22304D", "#E1E7F1"),
-                custom = c("widgetCustom", "#8A6D05", "#EFD983"),
+                bg = c("widgetBg", "#EAF0FF", "#0F1526"),
+                card = c("widgetCard", "#FFFFFF", "#18203A"),
+                primary = c("widgetPrimary", "#3B5BD9", "#9FB6FF"),
+                secondary = c("widgetSecondary", "#6B7691", "#8A93B2"),
+                textDark = c("widgetText", "#1B2437", "#E9EEFA"),
+                custom = c("widgetCustom", "#B0722B", "#F2C078"),
             )
         }
     }

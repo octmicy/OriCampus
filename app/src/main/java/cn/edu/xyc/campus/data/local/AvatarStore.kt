@@ -50,4 +50,18 @@ object AvatarStore {
             bmp.recycle()
         }.isSuccess
     }
+
+    /** 保存裁剪好的正方形位图（统一压到 512px JPEG） */
+    fun saveBitmap(context: Context, bitmap: Bitmap): Boolean = runCatching {
+        val scaled = if (bitmap.width != 512 || bitmap.height != 512) {
+            Bitmap.createScaledBitmap(bitmap, 512, 512, true)
+        } else {
+            bitmap
+        }
+        File(context.filesDir, FILE).outputStream().use {
+            scaled.compress(Bitmap.CompressFormat.JPEG, 92, it)
+        }
+        if (scaled !== bitmap) scaled.recycle()
+        true
+    }.getOrDefault(false)
 }

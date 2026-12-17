@@ -2,6 +2,7 @@ package cn.edu.xyc.campus.ui.screens
 
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -25,6 +26,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,6 +45,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import cn.edu.xyc.campus.data.local.BorrowStore
+import cn.edu.xyc.campus.R
 import cn.edu.xyc.campus.data.local.FoodCategories
 import cn.edu.xyc.campus.data.local.HomePrefs
 import cn.edu.xyc.campus.data.local.Quote
@@ -52,8 +57,10 @@ import cn.edu.xyc.campus.data.model.Course
 import cn.edu.xyc.campus.data.model.SectionTimes
 import cn.edu.xyc.campus.data.model.ThirdApp
 import cn.edu.xyc.campus.data.model.WeekInfo
+import cn.edu.xyc.campus.data.remote.CredentialLauncher
 import cn.edu.xyc.campus.data.remote.HitokotoApi
 import cn.edu.xyc.campus.data.remote.PortalApi
+import cn.edu.xyc.campus.data.remote.Telemetry
 import cn.edu.xyc.campus.data.remote.TermUtils
 import cn.edu.xyc.campus.data.remote.WeatherApi
 import cn.edu.xyc.campus.data.remote.ticketUrl
@@ -66,6 +73,18 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 import kotlin.random.Random
+import androidx.compose.ui.draw.drawBehind
+import cn.edu.xyc.campus.ui.components.CourseTimeline
+import cn.edu.xyc.campus.ui.components.SatelliteItem
+import cn.edu.xyc.campus.ui.components.SatelliteRow
+import cn.edu.xyc.campus.ui.components.OrbitHeader
+import cn.edu.xyc.campus.ui.theme.OrbitPalette
+import cn.edu.xyc.campus.ui.theme.rememberOrbitPalette
+import cn.edu.xyc.campus.ui.components.drawHeaderGlow
+import cn.edu.xyc.campus.ui.components.drawNebula
+import cn.edu.xyc.campus.ui.components.drawOrbit
+import cn.edu.xyc.campus.ui.components.drawStarField
+import cn.edu.xyc.campus.ui.components.rememberSpaceDecor
 
 // ==================== 常量与小工具 ====================
 
@@ -96,6 +115,8 @@ private data class HomeEntry(
 )
 
 private val HOME_ENTRIES = listOf(
+    HomeEntry(HomePrefs.ENTRY_LIBRARY, "电子证", "🎫", CredentialLauncher.LIBRARY_PORTAL_NAME, finalHash = CredentialLauncher.LIBRARY_ROUTE),
+    HomeEntry(HomePrefs.ENTRY_LEAVE, "请假申请", "📝", portalName = ""),
     HomeEntry(HomePrefs.ENTRY_JWXT, "教务系统", "🎓", "教务系统"),
     HomeEntry(HomePrefs.ENTRY_XG, "学工系统", "🏫", "学工系统"),
     HomeEntry(HomePrefs.ENTRY_ONLINE, "网络教学", "💻", "网络教学系统"),
@@ -204,7 +225,7 @@ private fun matchPortalApp(apps: List<ThirdApp>, entry: HomeEntry): ThirdApp? {
  * 所有卡片随数据缺失自动隐藏；天气/摘录异步加载失败静默降级。
  */
 @Composable
-fun HomeScreen(onOpenSchedule: () -> Unit, onOpenFood: () -> Unit = {}) {
+fun HomeScreen(onOpenSchedule: () -> Unit, onOpenLeave: () -> Unit, onOpenFood: () -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val dark = isAppDarkTheme()
@@ -213,8 +234,28 @@ fun HomeScreen(onOpenSchedule: () -> Unit, onOpenFood: () -> Unit = {}) {
     var weather by remember { mutableStateOf<WeatherApi.Weather?>(null) }
     LaunchedEffect(Unit) { weather = WeatherApi.fetch() }
 
-    // ---- 每日摘录：初始本地每日一句，换一句优先一言 API、失败本地随机 ----
+    // ---- 每日摘录：进入先显示本地当天的句子，随后自动拉一条在线的覆盖 ----
     var quote by remember { mutableStateOf(QuoteStore.today()) }
+    // 首次组合拉一次；在线失败也要换一句（本地随机、排除当前），保证不是死板同一条
+    LaunchedEffect(Unit) {
+        quote = HitokotoApi.fetch() ?: QuoteStore.random(quote)
+    }
+    // 每次回到前台再拉一次（同一天多次进入也能换新）
+    val quoteLifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    DisposableEffect(quoteLifecycleOwner) {
+        var skipFirst = true
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_START) {
+                if (skipFirst) {
+                    skipFirst = false
+                } else {
+                    scope.launch { quote = HitokotoApi.fetch() ?: QuoteStore.random(quote) }
+                }
+            }
+        }
+        quoteLifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { quoteLifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     // ---- 快捷入口显隐（null = 从未自定义 → 默认前 3 个）----
     var enabledEntries by remember {
@@ -227,6 +268,29 @@ fun HomeScreen(onOpenSchedule: () -> Unit, onOpenFood: () -> Unit = {}) {
 
     /** 点击快捷入口：电子证走专用解析（等 token+免密链接，同应用宫格/小组件）；请假切 tab；其余门户匹配 → WebView */
     fun openEntry(entry: HomeEntry) {
+        Telemetry.entryOpen(
+            entry = entry.key,
+            kind = if (entry.key == HomePrefs.ENTRY_LEAVE) "tab" else "portal",
+            source = "home",
+        )
+        // 请假直达底部「请假」tab：LeaveScreen 自带完整学工登录链与表单路由
+        if (entry.key == HomePrefs.ENTRY_LEAVE) {
+            onOpenLeave()
+            return
+        }
+        // 电子证复用 CredentialLauncher 专用解析（resolveTarget 内部等待会话就绪并优先 xyoauthlogin），
+        // 与应用宫格「图书馆电子证」、桌面小组件点击完全同源，避免通用匹配在会话未就绪时打不开
+        if (entry.key == HomePrefs.ENTRY_LIBRARY) {
+            scope.launch {
+                val target = CredentialLauncher.resolveTarget(context)
+                if (target != null) {
+                    openTarget = HomeOpenTarget(target.name, target.url, target.finalHash)
+                } else {
+                    Toast.makeText(context, "暂无法打开，请稍后再试", Toast.LENGTH_SHORT).show()
+                }
+            }
+            return
+        }
         val matched = ScheduleCache.applications["APPS"]?.let { matchPortalApp(it, entry) }
         if (matched != null) {
             openTarget = HomeOpenTarget(entry.label, matched.ticketUrl(), entry.finalHash)
@@ -270,39 +334,163 @@ fun HomeScreen(onOpenSchedule: () -> Unit, onOpenFood: () -> Unit = {}) {
             .orEmpty()
     }
 
+    // ---- 借阅到期：电子证落地后落盘的原始 JSON 宽容解析（文件 IO + 解析排序全部后台线程）----
+    var borrowRows by remember { mutableStateOf<List<BorrowRow>>(emptyList()) }
+    LaunchedEffect(Unit) {
+        borrowRows = withContext(Dispatchers.IO) {
+            val entries = BorrowStore.parseEntries(BorrowStore.loadRaw(context))
+            val todayMillis = Calendar.getInstance().midnight().timeInMillis
+            (0 until entries.length()).mapNotNull { i ->
+                val item = entries.optJSONObject(i) ?: return@mapNotNull null
+                val title = BorrowStore.extractTitle(item)
+                if (title.isBlank()) return@mapNotNull null
+                val date = BorrowStore.extractDate(item)
+                val daysLeft = date?.let { d ->
+                    parseDay(d)?.let { due -> (due.midnight().timeInMillis - todayMillis) / DAY_MS }
+                }
+                BorrowRow(title, date, daysLeft)
+            }.sortedWith(compareBy({ it.sortGroup }, { it.date ?: "9999-99-99" }))
+        }
+    }
+
+    val palette = rememberOrbitPalette()
+    // 卫星条：按用户启用的快捷入口生成，图标与光晕同色系
+    val satellites = remember(enabledEntries) {
+        HOME_ENTRIES.filter { it.key in enabledEntries }.map { e ->
+            val ic = when (e.key) {
+                HomePrefs.ENTRY_LIBRARY -> R.drawable.app_library
+                HomePrefs.ENTRY_LEAVE -> R.drawable.nav_leave
+                HomePrefs.ENTRY_JWXT -> R.drawable.app_jwxt
+                HomePrefs.ENTRY_XG -> R.drawable.app_xg
+                else -> R.drawable.app_online
+            }
+            val icDark = when (e.key) {
+                HomePrefs.ENTRY_LIBRARY -> R.drawable.app_library_dark
+                HomePrefs.ENTRY_LEAVE -> R.drawable.nav_leave_dark
+                HomePrefs.ENTRY_JWXT -> R.drawable.app_jwxt_dark
+                HomePrefs.ENTRY_XG -> R.drawable.app_xg_dark
+                else -> R.drawable.app_online_dark
+            }
+            val halo = when (e.key) {
+                HomePrefs.ENTRY_LIBRARY -> Color(0xFF4CC38A)
+                HomePrefs.ENTRY_LEAVE -> Color(0xFF3BBDD8)
+                HomePrefs.ENTRY_JWXT -> Color(0xFF6C8CFF)
+                HomePrefs.ENTRY_XG -> Color(0xFFFF6B9D)
+                else -> Color(0xFFA07BFF)
+            }
+            SatelliteItem(e.key, e.label, ic, icDark, halo)
+        }
+    }
+    val nowCal = java.util.Calendar.getInstance()
+    val displayName = ScheduleCache.profileData["PROFILE"]?.info?.name?.takeIf { it.isNotBlank() }
+        ?: ScheduleCache.weekData.values.firstOrNull()?.second?.name?.takeIf { it.isNotBlank() }
+        ?: "同学"
+    val greetingLine = "${greetingText(nowCal.get(java.util.Calendar.HOUR_OF_DAY))}，$displayName"
+    val subline = headerSubline(nowCal)
+    // 只展示今天的课：没课就显示「今日无课」，不自动跳到下一个有课的日子
+    val ringCourses = todayCourses
+    val ringLabel = "今天"
+
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Brush.verticalGradient(listOf(palette.bgTop, palette.bgBottom)))
+            .drawBehind {
+                if (palette.isDark) {
+                    drawStarField(0f, Color.White)
+                } else {
+                    drawNebula(palette.accentStart, palette.accentEnd, Color(0xFF3BBDD8))
+                    drawStarField(0f, palette.accentStart)
+                    drawOrbit(0f, palette.accentStart)
+                }
+            },
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         // A. 渐变头部（问候/日期周次/天气/每日摘录）
         item {
-            GradientHeader(
-                dark = dark,
-                weather = weather,
-                quote = quote,
-                onChangeQuote = {
-                    scope.launch {
-                        val remote = HitokotoApi.fetch()
-                        quote = remote ?: QuoteStore.random(quote)
-                    }
-                },
+            OrbitHeader(
+                courses = ringCourses,
+                palette = palette,
+                greeting = greetingLine,
+                subline = subline,
+                dayLabel = ringLabel,
+                isToday = true,
             )
         }
-        // B. 快捷入口卡
+        // A2. 每日摘录（跟在头图下方，一眼能看到）
         item {
-            QuickEntriesCard(
-                enabledKeys = enabledEntries,
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Spacer(
+                    Modifier
+                        .width(3.dp)
+                        .height(30.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(palette.accentStart.copy(alpha = 0.55f)),
+                )
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "「${quote.content}」",
+                        fontSize = 12.sp,
+                        color = palette.textSecondary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        "—— ${quote.source}",
+                        fontSize = 10.sp,
+                        color = palette.textSecondary.copy(alpha = 0.7f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "换一句",
+                    fontSize = 11.sp,
+                    color = palette.accentStart,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .clickable {
+                            scope.launch {
+                                quote = HitokotoApi.fetch() ?: QuoteStore.random(quote)
+                            }
+                        }
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+            }
+        }
+        // B. 卫星快捷入口（带同色光晕）
+        item {
+            SatelliteRow(
+                items = satellites,
+                palette = palette,
+                onOpen = { s -> HOME_ENTRIES.firstOrNull { it.key == s.key }?.let(::openEntry) },
                 onEdit = { showEdit = true },
-                onOpen = { openEntry(it) },
+                modifier = Modifier.padding(top = 4.dp),
             )
         }
-        // C. 今日课程卡（无课整卡不渲染）
-        if (todayCourses.isNotEmpty()) {
-            item { TodayCoursesCard(todayCourses) { onOpenSchedule() } }
+        // C. 课程时间轴（今天没课时展示下一个上课日，与头图保持一致）
+        item {
+            CourseTimeline(
+                courses = ringCourses,
+                palette = palette,
+                modifier = Modifier.padding(top = 2.dp),
+            )
         }
         // D. 今天吃什么卡
-        item { FoodCard(onOpen = onOpenFood) }
+        item { FoodCard(palette = palette, onOpen = onOpenFood) }
+        // E. 借阅到期卡（无条目整卡不渲染）
+        if (borrowRows.isNotEmpty()) {
+            item { BorrowCard(borrowRows, palette) }
+        }
     }
 
     openTarget?.let { target ->
@@ -329,166 +517,9 @@ fun HomeScreen(onOpenSchedule: () -> Unit, onOpenFood: () -> Unit = {}) {
 
 // ==================== A. 渐变头部 ====================
 
-/** 渐变头部：时段问候 + 姓名 / 日期·周次·倒计时 / 天气条 / 每日摘录（内含换一句） */
-@Composable
-private fun GradientHeader(
-    dark: Boolean,
-    weather: WeatherApi.Weather?,
-    quote: Quote,
-    onChangeQuote: () -> Unit,
-) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(Brush.verticalGradient(if (dark) HEADER_GRADIENT_DARK else HEADER_GRADIENT_LIGHT))
-            .padding(16.dp),
-    ) {
-        // 第一行：时段问候 + 姓名（学籍卡 → 课表学籍 → 「同学」）
-        val now = Calendar.getInstance()
-        val name = ScheduleCache.profileData["PROFILE"]?.info?.name?.takeIf { it.isNotBlank() }
-            ?: ScheduleCache.weekData.values.firstOrNull()?.second?.name?.takeIf { it.isNotBlank() }
-            ?: "同学"
-        Text(
-            "${greetingText(now.get(Calendar.HOUR_OF_DAY))}，$name",
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-            color = Color.White,
-        )
-        Spacer(Modifier.height(4.dp))
-
-        // 第二行：日期 星期 · 第N周 · 距学期结束 N 天（任何一步推算失败只显示日期星期）
-        var subline = "${now.get(Calendar.MONTH) + 1}月${now.get(Calendar.DAY_OF_MONTH)}日 " +
-            WEEKDAY_LABELS[todayXqj(now) - 1]
-        val weeks = ScheduleCache.weeksList[ScheduleCache.weeksKey(TermUtils.current(now).xnm, TermUtils.current(now).xqm)]
-        if (weeks != null) {
-            val currentWeek = findCurrentWeek(weeks)
-            if (currentWeek != null) {
-                subline += " · 第${currentWeek.first}周"
-                // 学期结束 = 最后一周周一 + 6 天；剩余 = (期末 - 今天0点) / 86400000
-                val endMillis = weeks.maxByOrNull { it.zs }
-                    ?.let { parseDay(it.rq) }
-                    ?.let { it.midnight().timeInMillis + 6 * DAY_MS }
-                if (endMillis != null) {
-                    val daysLeft = (endMillis - now.midnight().timeInMillis) / DAY_MS
-                    if (daysLeft >= 0) subline += " · 距学期结束 $daysLeft 天"
-                }
-            }
-        }
-        Text(subline, fontSize = 13.sp, color = Color.White)
-        Spacer(Modifier.height(12.dp))
-
-        // 天气条：null 整条不渲染；半透明白底圆角
-        weather?.let { w ->
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Color.White.copy(alpha = 0.16f))
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(WeatherApi.wmoEmoji(w.code), fontSize = 26.sp)
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    "%.0f°C".format(w.tempC),
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                )
-                Text(
-                    "${w.desc} · 最高${w.maxC}° 最低${w.minC}°",
-                    fontSize = 12.sp,
-                    color = Color.White,
-                    textAlign = TextAlign.End,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(start = 8.dp),
-                )
-            }
-            Spacer(Modifier.height(12.dp))
-        }
-
-        // 每日摘录：分隔线 + 斜体句子 + 出处与「换一句」
-        HorizontalDivider(color = Color.White.copy(alpha = 0.22f))
-        Spacer(Modifier.height(10.dp))
-        Text(
-            quote.content,
-            fontSize = 14.sp,
-            lineHeight = 22.sp,
-            fontStyle = FontStyle.Italic,
-            color = Color.White,
-        )
-        Spacer(Modifier.height(4.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "——${quote.source} · 每日摘录",
-                fontSize = 12.sp,
-                color = Color.White.copy(alpha = 0.7f),
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                "换一句 ›",
-                fontSize = 12.sp,
-                color = Color.White,
-                modifier = Modifier
-                    .clickable(onClick = onChangeQuote)
-                    .padding(start = 12.dp, top = 4.dp, bottom = 4.dp),
-            )
-        }
-    }
-}
 
 // ==================== B. 快捷入口卡 ====================
 
-/** 快捷入口卡：3 列 emoji 宫格 + 右上角「编辑」显隐设置 */
-@Composable
-private fun QuickEntriesCard(
-    enabledKeys: Set<String>,
-    onEdit: () -> Unit,
-    onOpen: (HomeEntry) -> Unit,
-) {
-    Column(cardModifier()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "快捷入口",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Spacer(Modifier.weight(1f))
-            TextButton(onClick = onEdit) { Text("编辑") }
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            HOME_ENTRIES.filter { it.key in enabledKeys }.chunked(3).forEach { rowEntries ->
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    rowEntries.forEach { entry ->
-                        Column(
-                            Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant)
-                                .clickable { onOpen(entry) }
-                                .padding(vertical = 12.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Text(entry.emoji, fontSize = 26.sp)
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                entry.label,
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                    // 末行不足 3 个时补空位保持等宽
-                    repeat(3 - rowEntries.size) { Spacer(Modifier.weight(1f)) }
-                }
-            }
-        }
-    }
-}
 
 /** 编辑快捷入口弹窗：全候选复选，勾选 = 显示；确认写 HomePrefs */
 @Composable
@@ -543,33 +574,6 @@ private fun EditEntriesDialog(
 
 // ==================== C. 今日课程卡 ====================
 
-/** 今日课程卡：标题行（节数 + 进课表）+ 课程行列表（节次徽章/上课中/教室时间） */
-@Composable
-private fun TodayCoursesCard(courses: List<Course>, onOpenSchedule: () -> Unit) {
-    Column(cardModifier()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "今日课程 · ${courses.size} 节",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Spacer(Modifier.weight(1f))
-            Text(
-                "进课表 ›",
-                fontSize = 13.sp,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier
-                    .clickable(onClick = onOpenSchedule)
-                    .padding(start = 12.dp, top = 4.dp, bottom = 4.dp),
-            )
-        }
-        Spacer(Modifier.height(10.dp))
-        courses.forEachIndexed { index, course ->
-            TodayCourseRow(course)
-            if (index < courses.lastIndex) Spacer(Modifier.height(8.dp))
-        }
-    }
-}
 
 /** 单条课程行：节次徽章 + 课程名（上课中加徽章）+ 教室与起止时间 */
 @Composable
@@ -640,7 +644,7 @@ private fun TodayCourseRow(c: Course) {
 
 /** 今天吃什么卡：从 28 品类里随机一格，点卡片进转盘，点「换一个」就地重抽 */
 @Composable
-private fun FoodCard(onOpen: () -> Unit) {
+private fun FoodCard(palette: OrbitPalette, onOpen: () -> Unit) {
     val dark = isAppDarkTheme()
     var index by remember { mutableStateOf(Random.nextInt(FoodCategories.all.size)) }
     val cat = FoodCategories.all[index]
@@ -648,8 +652,9 @@ private fun FoodCard(onOpen: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surface)
+            .clip(RoundedCornerShape(20.dp))
+            .background(palette.card)
+            .border(1.dp, palette.cardBorder, RoundedCornerShape(20.dp))
             .clickable { onOpen() }
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -697,12 +702,93 @@ private fun FoodCard(onOpen: () -> Unit) {
     }
 }
 
+// ==================== E. 借阅到期卡 ====================
+
+/** 借阅到期卡：书名 + 应还日期 + 徽章（剩N天/已超期N天，warn 色随深浅色切换） */
+@Composable
+private fun BorrowCard(rows: List<BorrowRow>, palette: OrbitPalette) {
+    val dark = isAppDarkTheme()
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(palette.card)
+            .border(1.dp, palette.cardBorder, RoundedCornerShape(20.dp))
+            .padding(14.dp),
+    ) {
+        Text(
+            "借阅到期",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(Modifier.height(10.dp))
+        rows.forEachIndexed { index, row ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        row.title,
+                        fontSize = 14.sp,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (row.date != null) {
+                        Text(
+                            "应还 ${row.date}",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                val badgeText = when {
+                    row.daysLeft != null && row.daysLeft < 0 -> "已超期${-row.daysLeft}天"
+                    row.daysLeft != null && row.daysLeft <= 3 -> "剩${row.daysLeft}天"
+                    else -> null
+                }
+                if (badgeText != null) {
+                    // warn 色：浅色 #B9680A 字 + #FDF1E2 底；深色 #E8A44A 字 + #3A2D14 底
+                    val (fg, bg) = if (dark) {
+                        Color(0xFFE8A44A) to Color(0xFF3A2D14)
+                    } else {
+                        Color(0xFFB9680A) to Color(0xFFFDF1E2)
+                    }
+                    Text(
+                        badgeText,
+                        fontSize = 11.sp,
+                        color = fg,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(bg)
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                }
+            }
+            if (index < rows.lastIndex) Spacer(Modifier.height(8.dp))
+        }
+    }
+}
+
 // ==================== 通用 ====================
 
-/** 白色卡片底：surface 底色 + 14dp 圆角 + 内衬 */
-@Composable
-private fun cardModifier(): Modifier = Modifier
-    .fillMaxWidth()
-    .clip(RoundedCornerShape(14.dp))
-    .background(MaterialTheme.colorScheme.surface)
-    .padding(14.dp)
+
+/** 头部副标题：日期 周几 · 第N周 · 距期末 N 天（任何一步失败就少显示一段） */
+private fun headerSubline(now: java.util.Calendar): String {
+    var s = "${now.get(java.util.Calendar.MONTH) + 1}月${now.get(java.util.Calendar.DAY_OF_MONTH)}日 " +
+        WEEKDAY_LABELS[todayXqj(now) - 1]
+    val term = TermUtils.current(now)
+    val weeks = ScheduleCache.weeksList[ScheduleCache.weeksKey(term.xnm, term.xqm)]
+    if (weeks != null) {
+        val current = findCurrentWeek(weeks)
+        if (current != null) {
+            s += " · 第${current.first}周"
+            val endMillis = weeks.maxByOrNull { it.zs }
+                ?.let { parseDay(it.rq) }
+                ?.let { it.midnight().timeInMillis + 6 * DAY_MS }
+            if (endMillis != null) {
+                val daysLeft = (endMillis - now.midnight().timeInMillis) / DAY_MS
+                if (daysLeft >= 0) s += " · 距期末 $daysLeft 天"
+            }
+        }
+    }
+    return s
+}

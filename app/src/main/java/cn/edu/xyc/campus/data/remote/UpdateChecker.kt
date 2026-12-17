@@ -64,8 +64,11 @@ object UpdateChecker {
 
     /** 拉取最新版本信息；全部通道失败返回 null（视为无更新，不打扰用户） */
     suspend fun checkLatest(): UpdateInfo? = withContext(Dispatchers.IO) {
-        apiEndpoints.firstNotNullOfOrNull { ep -> fetchApi(ep) }
-            ?: staticEndpoints.firstNotNullOfOrNull { ep -> fetchStatic(ep) }
+        // 顺序很关键：先读 CNB 清单（国内直连、走 CNB 下载），
+        // GitHub API 只是清单拿不到时的兜底，不能排在前面——
+        // 否则镜像一可用就会把下载地址拉回 GitHub。
+        staticEndpoints.firstNotNullOfOrNull { ep -> fetchStatic(ep) }
+            ?: apiEndpoints.firstNotNullOfOrNull { ep -> fetchApi(ep) }
     }
 
     private fun fetchApi(ep: String): UpdateInfo? = runCatching {

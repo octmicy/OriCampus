@@ -41,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
+import cn.edu.xyc.campus.ui.theme.rememberOrbitPalette
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -68,6 +69,7 @@ private fun summarize(items: List<GradeItem>): GpaSummary {
 
 @Composable
 fun GradeScreen(onDismiss: (() -> Unit)? = null) {
+    val palette = cn.edu.xyc.campus.ui.theme.rememberOrbitPalette()
     val curTerm = remember { TermUtils.current() }
     val context = LocalContext.current
     var selXnm by rememberSaveable { mutableStateOf(curTerm.xnm) }
@@ -107,7 +109,11 @@ fun GradeScreen(onDismiss: (() -> Unit)? = null) {
         loading = false
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(Brush.verticalGradient(listOf(palette.bgTop, palette.bgBottom))),
+    ) {
         // 标题行：嵌入应用宫格全屏展示时（onDismiss != null）显示返回按钮
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (onDismiss != null) {
@@ -205,7 +211,7 @@ fun GradeScreen(onDismiss: (() -> Unit)? = null) {
                         Modifier
                             .fillMaxWidth()
                             .background(
-                                Brush.horizontalGradient(listOf(Color(0xFF1E5AA8), Color(0xFF3E7CD1))),
+                                Brush.horizontalGradient(listOf(palette.accentStart, palette.accentEnd)),
                                 RoundedCornerShape(18.dp),
                             )
                             .padding(vertical = 14.dp),

@@ -13,6 +13,12 @@ import android.content.Context
  */
 object HomePrefs {
 
+    /** 图书馆电子证 */
+    const val ENTRY_LIBRARY = "library"
+
+    /** 请假申请 */
+    const val ENTRY_LEAVE = "leave"
+
     /** 教务系统 */
     const val ENTRY_JWXT = "jwxt"
 
@@ -22,8 +28,8 @@ object HomePrefs {
     /** 网络教学 */
     const val ENTRY_ONLINE = "online"
 
-    /** 默认展示的快捷入口（用户从未自定义时的前 3 个：教务系统 / 学工系统 / 网络教学） */
-    val DEFAULT_ENTRIES = setOf(ENTRY_JWXT, ENTRY_XG, ENTRY_ONLINE)
+    /** 默认展示的快捷入口（用户从未自定义时的前 3 个：电子证/请假申请/教务系统） */
+    val DEFAULT_ENTRIES = setOf(ENTRY_LIBRARY, ENTRY_LEAVE, ENTRY_JWXT)
 
     private const val PREFS = "home_prefs"
     private const val KEY_ENABLED = "enabled_entries"

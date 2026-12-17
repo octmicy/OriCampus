@@ -58,11 +58,13 @@ object QuoteStore {
         return QUOTES[Random(seed).nextInt(QUOTES.size)]
     }
 
-    /** 本地随机换一句（exclude 不为空时结果必不与它相同） */
+    /** 本地随机换一句（exclude 不为空时结果必不与它相同；有界重试，避免极端情况死循环） */
     fun random(exclude: Quote?): Quote {
-        while (true) {
+        if (QUOTES.size <= 1) return QUOTES.first()
+        repeat(24) {
             val quote = QUOTES[Random.nextInt(QUOTES.size)]
             if (quote != exclude) return quote
         }
+        return QUOTES.first { it != exclude }
     }
 }

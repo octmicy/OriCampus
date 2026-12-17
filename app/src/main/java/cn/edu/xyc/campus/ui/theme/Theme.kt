@@ -67,8 +67,6 @@ private fun lightScheme(theme: ThemeStore.ThemeConfig?) = lightColorScheme(
     background = themeColor(theme, "background", Color.White),
 )
 
-private val LightColors = lightScheme(null)
-
 /** 深色配色映射：延续校色蓝的深色变体（主题包 colors 仅作用于浅色模式） */
 private val DarkColors = darkColorScheme(
     primary = Color(0xFFADC6FF),
@@ -111,8 +109,23 @@ fun XycCampusTheme(
         darkTheme -> DarkColors
         else -> lightColors
     }
+    val accent = activeAccent()
+    val themed = if (accent == null || (!darkTheme && ThemeStore.accent.value == null)) {
+        colorScheme
+    } else {
+        val primary = readableAccent(accent, darkTheme)
+        val container = androidx.compose.ui.graphics.lerp(colorScheme.surface, primary, 0.18f)
+        colorScheme.copy(
+            primary = primary,
+            onPrimary = if (darkTheme) Color.Black else Color.White,
+            primaryContainer = container,
+            onPrimaryContainer = colorScheme.onSurface,
+            secondaryContainer = container,
+            onSecondaryContainer = colorScheme.onSurface,
+        )
+    }
     MaterialTheme(
-        colorScheme = colorScheme,
+        colorScheme = themed,
         typography = AppTypography,
         content = content,
     )

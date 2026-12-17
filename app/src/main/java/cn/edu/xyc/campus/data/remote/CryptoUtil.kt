@@ -24,7 +24,7 @@ data class EncryptedCredential(
 object CryptoUtil {
 
     /** 门户 JS 写死的 3DES 主密钥（24 字节） */
-    private const val MASTER_KEY = "dc651e062a92599aa1230153"
+    private val MASTER_KEY = cn.edu.xyc.campus.BuildConfig.PORTAL_KEY
 
     private const val ALNUM = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
 

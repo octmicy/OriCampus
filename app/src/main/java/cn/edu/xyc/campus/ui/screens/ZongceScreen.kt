@@ -58,6 +58,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Brush
+import cn.edu.xyc.campus.ui.theme.rememberOrbitPalette
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -222,6 +224,7 @@ private fun toggleFlag(flags: Set<String>, key: String, on: Boolean): Set<String
 
 @Composable
 fun ZongceScreen(onDismiss: () -> Unit) {
+    val palette = cn.edu.xyc.campus.ui.theme.rememberOrbitPalette()
     val context = LocalContext.current
     val yearKey = remember { currentYearKey() }
     var draft by remember {
@@ -263,7 +266,7 @@ fun ZongceScreen(onDismiss: () -> Unit) {
             Modifier
                 .fillMaxWidth()
                 .fillMaxHeight(0.96f)
-                .background(MaterialTheme.colorScheme.background, RoundedCornerShape(20.dp))
+                .background(Brush.verticalGradient(listOf(palette.bgTop, palette.bgBottom)), RoundedCornerShape(20.dp))
                 .padding(horizontal = 12.dp, vertical = 10.dp),
         ) {
             // 顶部栏

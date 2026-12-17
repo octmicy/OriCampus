@@ -23,3 +23,8 @@ build/
 /docs/
 /design/
 /tools/
+
+# 本地收款码，禁止提交
+/app/src/main/res/drawable-nodpi/donate_wechat.png
+.env
+.env.*

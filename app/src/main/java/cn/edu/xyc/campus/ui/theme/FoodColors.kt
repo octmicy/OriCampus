@@ -56,41 +56,41 @@ object FoodColors {
         }
     }
 
-    /** 暖砂：奶油盘面 + 暖橙指针 */
+    /** 晨光盘：浅蓝白盘面 + 蓝紫指针（白天） */
     val warm = WheelSkin(
-        plateA = Color(0xFFFFFDF8),
-        plateB = Color(0xFFFAF1E3),
-        plateLine = Color(0xFFF0E1CB),
-        gap = Color(0x80FFFDF8),
-        needle = NOODLE,
-        glow = Color(0x4DE8711A),
-        cardBg = Color(0xFFFFFDF9),
-        cardBorder = Color(0xFFF2E6D6),
-        hubBg = Color(0xFFFFFCF6),
-        hubRing = Color(0xFFF1E0C8),
-        hubNum = Color(0xFFB4561A),
-        hubLabel = Color(0xFFA28C74),
+        plateA = Color(0xFFF6FAFF),
+        plateB = Color(0xFFE8EFFC),
+        plateLine = Color(0x33223355),
+        gap = Color(0xFFDCE6F8),
+        needle = Color(0xFF3B5BD9),
+        glow = Color(0x406C8CFF),
+        cardBg = Color(0xFFFFFEFF),
+        cardBorder = Color(0xFFD8E2F5),
+        hubBg = Color(0xFFEFF4FF),
+        hubRing = Color(0xFF6C8CFF),
+        hubNum = Color(0xFF16233C),
+        hubLabel = Color(0xFF5D6B87),
     )
 
-    /** 深瓷：深蓝瓷盘 + 金线 + 金针 */
+    /** 深空盘：深蓝盘面 + 蓝紫指针 + 星尘（夜间） */
     val ink = WheelSkin(
-        plateA = Color(0xFF141E2C),
-        plateB = Color(0xFF1A2636),
-        plateLine = Color(0x33F2B705),
-        gap = Color(0x990E1622),
-        needle = Color(0xFFF2B705),
-        glow = Color(0x38F2B705),
-        cardBg = Color(0xFF141C28),
-        cardBorder = Color(0xFF23303F),
-        hubBg = Color(0xFF13223B),
-        hubRing = Color(0x57F2B705),
-        hubNum = Color(0xFFF6EBD0),
-        hubLabel = Color(0xFF8FA4C4),
+        plateA = Color(0xFF16203A),
+        plateB = Color(0xFF1C2745),
+        plateLine = Color(0x2EFFFFFF),
+        gap = Color(0xFF0B1020),
+        needle = Color(0xFF6C8CFF),
+        glow = Color(0x4DA07BFF),
+        cardBg = Color(0x14FFFFFF),
+        cardBorder = Color(0x24FFFFFF),
+        hubBg = Color(0xFF141C33),
+        hubRing = Color(0xFF6C8CFF),
+        hubNum = Color(0xFFE9EEFA),
+        hubLabel = Color(0xFF8A93B2),
     )
 
     fun skin(dark: Boolean): WheelSkin = if (dark) ink else warm
 
     // 页面底色（主题包激活时由调用方改用 colorScheme.background）
-    val warmPage = Color(0xFFFFFBF4)
-    val inkPage = Color(0xFF0B1119)
+    val warmPage = Color(0xFFEFF4FF)
+    val inkPage = Color(0xFF0D1220)
 }

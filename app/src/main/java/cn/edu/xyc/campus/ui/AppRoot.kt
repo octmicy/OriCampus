@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import cn.edu.xyc.campus.ui.components.OrbitLoading
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -45,11 +46,15 @@ import cn.edu.xyc.campus.data.local.IntroStore
 import cn.edu.xyc.campus.data.local.ScheduleCache
 import cn.edu.xyc.campus.data.local.StoredCredential
 import cn.edu.xyc.campus.data.local.TodayStore
+import cn.edu.xyc.campus.data.remote.CredentialLauncher
+import cn.edu.xyc.campus.data.remote.CredentialTarget
 import cn.edu.xyc.campus.data.remote.JwxtApi
 import cn.edu.xyc.campus.data.remote.LoginResult
 import cn.edu.xyc.campus.data.remote.PortalApi
+import cn.edu.xyc.campus.data.remote.Telemetry
 import cn.edu.xyc.campus.data.remote.SessionStore
 import cn.edu.xyc.campus.data.remote.UpdateChecker
+import cn.edu.xyc.campus.ui.components.TelemetryConsentDialog
 import cn.edu.xyc.campus.ui.screens.AppWebViewDialog
 import cn.edu.xyc.campus.ui.screens.LoginScreen
 import cn.edu.xyc.campus.ui.screens.MainTabs
@@ -72,6 +77,11 @@ fun AppRoot() {
     var prefill by remember { mutableStateOf<StoredCredential?>(null) }
     // 自动登录失败/超时落到登录页时展示的提示（如"请连接校园网"）
     var loginMessage by remember { mutableStateOf("") }
+    // 「图书馆电子证」小组件点击 → 弹应用内 WebView 直达（顶层弹出，任意 tab 均生效）
+    var credentialTarget by remember { mutableStateOf<CredentialTarget?>(null) }
+    // 匿名统计同意状态：没问过就在引导结束后弹一次
+    var needsConsent by rememberSaveable { mutableStateOf(Telemetry.needsConsent(context)) }
+
     // 后台久置（>10 分钟）回前台时静默重登：门户会话过期会导致接口全部加载失败
     val activity = context as? ComponentActivity
     var stoppedAt by remember { mutableStateOf(0L) }
@@ -125,10 +135,12 @@ fun AppRoot() {
         )
     }
 
+    var recommend by rememberSaveable { mutableStateOf(false) }
     // 进入主界面后静默检查更新（直连+镜像自动回退；忽略/不再提醒的不弹）
     LaunchedEffect(loggedIn) {
         if (!loggedIn) return@LaunchedEffect
         delay(2500)
+        if (recommend) return@LaunchedEffect
         val info = UpdateChecker.checkLatest() ?: return@LaunchedEffect
         val current = runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
@@ -231,6 +243,34 @@ fun AppRoot() {
         )
     }
 
+    // 小组件「图书馆电子证」点击事件（Channel 一次性消费，不会跨启动重放）：
+    // 解析目标（未登录时内部等待自动登录）→ 弹应用内 WebView
+    LaunchedEffect(Unit) {
+        CredentialLauncher.requests.consumeAsFlow().collect {
+            val target = CredentialLauncher.resolveTarget(context)
+            if (target == null) {
+                android.widget.Toast.makeText(
+                    context,
+                    if (SessionStore.token.isNullOrEmpty()) "请先登录后再使用小组件" else "未找到图书馆入口，请打开应用检查",
+                    android.widget.Toast.LENGTH_SHORT,
+                ).show()
+            } else {
+                Telemetry.entryOpen("library", "portal", "widget")
+                credentialTarget = target
+            }
+        }
+    }
+
+    // 电子证直达 WebView（与宫格「图书馆电子证」同链路：ticket 免密 + SPA 自动落地目标路由）
+    credentialTarget?.let { t ->
+        AppWebViewDialog(
+            name = t.name,
+            url = t.url,
+            finalHash = t.finalHash,
+            onDismiss = { credentialTarget = null },
+        )
+    }
+
     when {
         // 首次打开：新手引导优先（完成后进入自动登录/登录流程）
         !introDone -> OnboardingScreen(onDone = {
@@ -247,7 +287,7 @@ fun AppRoot() {
                 Spacer(Modifier.height(8.dp))
                 Text("原点助手", fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(18.dp))
-                CircularProgressIndicator(Modifier.size(28.dp))
+                OrbitLoading(size = 30.dp)
                 Spacer(Modifier.height(12.dp))
                 Text("自动登录中…", style = MaterialTheme.typography.bodyMedium)
             }
@@ -273,6 +313,33 @@ fun AppRoot() {
                 // 手动登录成功同样立即刷新课表小组件
                 scope.launch { runCatching { TodayWidget().updateAll(context) } }
                 loggedIn = true
+            },
+        )
+    }
+
+    var counted by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(loggedIn, introDone, autoChecking) {
+        if (loggedIn && introDone && !autoChecking && !counted) {
+            counted = true
+            recommend = cn.edu.xyc.campus.data.local.Recommendation.recordVisit(context)
+        }
+    }
+    if (recommend && loggedIn && !needsConsent && crashFiles.isEmpty() &&
+        updateInfo == null && credentialTarget == null
+    ) {
+        cn.edu.xyc.campus.ui.components.RecommendationDialog(automatic = true) { recommend = false }
+    }
+
+    // 遥测同意：选之前一条都不发；拒绝后不再打扰，想改去「我的 → 匿名统计」
+    if (needsConsent && introDone) {
+        TelemetryConsentDialog(
+            onAllow = {
+                Telemetry.setConsent(context, true)
+                needsConsent = false
+            },
+            onDecline = {
+                Telemetry.setConsent(context, false)
+                needsConsent = false
             },
         )
     }

@@ -31,7 +31,9 @@ import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -41,6 +43,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -76,11 +79,42 @@ import cn.edu.xyc.campus.data.remote.XgApi
 import cn.edu.xyc.campus.ui.theme.ThemeModeStore
 import cn.edu.xyc.campus.widget.TodayWidget
 import androidx.glance.appwidget.updateAll
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /** 爱发电赞助链接（点「赞助开发者」跳转浏览器打开） */
-private const val AFDIAN_URL = "https://afdian.com/a/octmicy?utm_source=copylink&utm_medium=link"
+private val AFDIAN_URL = cn.edu.xyc.campus.BuildConfig.AFDIAN_URL
+
+/** 官方交流群（QQ 群号） */
+private val QQ_GROUP = cn.edu.xyc.campus.BuildConfig.QQ_GROUP
+
+/**
+ * 打开 QQ 群名片：优先 mqqapi 深链直达加群卡片；
+ * 没装 QQ / 被拦时退回复制群号，用户自己粘贴搜索。
+ */
+private fun openQqGroup(context: Context, clipboard: androidx.compose.ui.platform.ClipboardManager) {
+    val opened = runCatching {
+        context.startActivity(
+            Intent(
+                Intent.ACTION_VIEW,
+                Uri.parse(
+                    "mqqapi://card/show_pslcard?src_type=internal&version=1&uin=$QQ_GROUP&card_type=group&source=qrcode",
+                ),
+            ),
+        )
+        true
+    }.getOrDefault(false)
+    if (!opened) {
+        clipboard.setText(AnnotatedString(QQ_GROUP))
+        android.widget.Toast.makeText(
+            context,
+            "群号 $QQ_GROUP 已复制，打开 QQ 粘贴搜索即可加入",
+            android.widget.Toast.LENGTH_LONG,
+        ).show()
+    }
+}
 
 @Composable
 fun ProfileScreen(onLogout: () -> Unit) {
@@ -93,9 +127,16 @@ fun ProfileScreen(onLogout: () -> Unit) {
     // 学院名称：优先本机缓存（学工同步结果），为空时由下方 LaunchedEffect 后台拉取
     var college by remember { mutableStateOf(CollegeStore.get(context)) }
     var showFeedback by rememberSaveable { mutableStateOf(false) }
+    var showShare by rememberSaveable { mutableStateOf(false) }
     var showTheme by rememberSaveable { mutableStateOf(false) }
     var showThemeMode by rememberSaveable { mutableStateOf(false) }
+    var reduceMotion by rememberSaveable {
+        mutableStateOf(cn.edu.xyc.campus.ui.anim.MotionPrefs.shouldReduce(context))
+    }
     var showReminder by rememberSaveable { mutableStateOf(false) }
+    var telemetryOn by rememberSaveable {
+        mutableStateOf(cn.edu.xyc.campus.data.remote.Telemetry.isEnabled(context))
+    }
     var avatarVersion by rememberSaveable { mutableStateOf(0) }
     val versionName = remember {
         runCatching {
@@ -120,20 +161,45 @@ fun ProfileScreen(onLogout: () -> Unit) {
         }
     }
 
-    // 系统相册选图（Photo Picker，旧系统自动回退到系统文件选择器）
+    // 系统相册选图：优先 Photo Picker，不可用时回退到系统文件选择器
+    var cropUri by remember { mutableStateOf<android.net.Uri?>(null) }
     val pickAvatar = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia(),
     ) { uri ->
-        if (uri != null) {
-            scope.launch {
-                AvatarStore.save(context, uri)
-                avatarVersion++
-            }
-        }
+        if (uri != null) cropUri = uri
+    }
+    val pickAvatarFallback = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent(),
+    ) { uri ->
+        if (uri != null) cropUri = uri
     }
     val onPickAvatar: () -> Unit = {
-        pickAvatar.launch(
-            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+        runCatching {
+            pickAvatar.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+            )
+        }.onFailure {
+            runCatching { pickAvatarFallback.launch("image/*") }
+        }
+    }
+
+    // 头像裁剪：确认后立即落盘并刷新（实时保存，不需要额外「保存」动作）
+    cropUri?.let { uri ->
+        cn.edu.xyc.campus.ui.components.AvatarCropDialog(
+            uri = uri,
+            onCancel = { cropUri = null },
+            onConfirm = { bmp ->
+                cropUri = null
+                scope.launch {
+                    val ok = withContext(Dispatchers.IO) { AvatarStore.saveBitmap(context, bmp) }
+                    if (ok) {
+                        avatarVersion++
+                        Toast.makeText(context, "头像已更新", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(context, "头像保存失败，请换一张试试", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            },
         )
     }
 
@@ -205,7 +271,7 @@ fun ProfileScreen(onLogout: () -> Unit) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.height(6.dp))
-                    Text(info.name.ifEmpty { "未知" }, style = MaterialTheme.typography.titleLarge)
+                    Text(info.name.ifEmpty { "未知" }, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
                     Text(
                         "学号 ${info.studentId}",
                         style = MaterialTheme.typography.bodyMedium,
@@ -244,8 +310,10 @@ fun ProfileScreen(onLogout: () -> Unit) {
                             modifier = Modifier.size(20.dp),
                         )
                         Spacer(Modifier.width(10.dp))
-                        Text("主题外观", style = MaterialTheme.typography.bodyMedium)
+                        Text("主题外观", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                     }
+
+                    TextButton(onClick = { showShare = true }) { Text("推荐给同学") }
 
                     // ---- 课程提醒（上课前 X 分钟系统通知）----
                     Spacer(Modifier.height(8.dp))
@@ -264,7 +332,7 @@ fun ProfileScreen(onLogout: () -> Unit) {
                             modifier = Modifier.size(20.dp),
                         )
                         Spacer(Modifier.width(10.dp))
-                        Text("课程提醒", style = MaterialTheme.typography.bodyMedium)
+                        Text("课程提醒", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                     }
 
                     // ---- 深色模式（跟随系统/浅色/深色，应用内选择优先于系统夜间模式）----
@@ -284,7 +352,7 @@ fun ProfileScreen(onLogout: () -> Unit) {
                             modifier = Modifier.size(20.dp),
                         )
                         Spacer(Modifier.width(10.dp))
-                        Text("深色模式", style = MaterialTheme.typography.bodyMedium)
+                        Text("深色模式", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                         Spacer(Modifier.weight(1f))
                         Text(
                             when (ThemeModeStore.mode.value) {
@@ -296,6 +364,72 @@ fun ProfileScreen(onLogout: () -> Unit) {
                             },
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+
+                    // ---- 减少动画（无障碍 / 低端机省电）----
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .padding(horizontal = 4.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Rounded.Refresh,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("减少动画", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                            Text(
+                                "关掉光晕呼吸与按压回弹，界面直接切换",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = reduceMotion,
+                            onCheckedChange = {
+                                reduceMotion = it
+                                cn.edu.xyc.campus.ui.anim.Motion.setReduce(context, it)
+                            },
+                        )
+                    }
+
+                    // ---- 匿名统计（只上报启动/后台，不含任何业务数据）----
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .padding(horizontal = 4.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Rounded.Insights,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("匿名统计", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                            Text(
+                                "只上报启动、使用时长与功能入口，不含课程、成绩等内容",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = telemetryOn,
+                            onCheckedChange = {
+                                telemetryOn = it
+                                cn.edu.xyc.campus.data.remote.Telemetry.setEnabled(context, it)
+                            },
                         )
                     }
 
@@ -345,31 +479,33 @@ fun ProfileScreen(onLogout: () -> Unit) {
                             }
                             Spacer(Modifier.height(2.dp))
                             Row {
-                                Button(
-                                    onClick = {
-                                        runCatching {
-                                            context.startActivity(
-                                                Intent(
-                                                    Intent.ACTION_VIEW,
-                                                    Uri.parse(AFDIAN_URL),
-                                                ),
-                                            )
-                                        }
-                                    },
-                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                                        horizontal = 18.dp,
-                                        vertical = 8.dp,
-                                    ),
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.Favorite,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("赞助开发者", style = MaterialTheme.typography.labelLarge)
+                                if (AFDIAN_URL.isNotBlank()) {
+                                    Button(
+                                        onClick = {
+                                            runCatching {
+                                                context.startActivity(
+                                                    Intent(
+                                                        Intent.ACTION_VIEW,
+                                                        Uri.parse(AFDIAN_URL),
+                                                    ),
+                                                )
+                                            }
+                                        },
+                                        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                                            horizontal = 18.dp,
+                                            vertical = 8.dp,
+                                        ),
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Favorite,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("赞助开发者", style = MaterialTheme.typography.labelLarge)
+                                    }
+                                    Spacer(Modifier.width(10.dp))
                                 }
-                                Spacer(Modifier.width(10.dp))
                                 OutlinedButton(
                                     onClick = { showFeedback = !showFeedback },
                                     contentPadding = androidx.compose.foundation.layout.PaddingValues(
@@ -392,43 +528,36 @@ fun ProfileScreen(onLogout: () -> Unit) {
                                 )
                                 Spacer(Modifier.height(10.dp))
                                 Text(
-                                    "遇到问题或有建议？到仓库提 Issue。不知道怎么描述？点「复制模板」照着填就行。",
+                                    "遇到问题或有建议？可以到仓库提 Issue，点「复制模板」照着填。",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 Spacer(Modifier.height(8.dp))
                                 Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
-                                    OutlinedButton(
-                                        onClick = {
-                                            runCatching {
-                                                context.startActivity(
-                                                    Intent(
-                                                        Intent.ACTION_VIEW,
-                                                        Uri.parse("https://github.com/octmicy/OriCampus/issues"),
-                                                    ),
-                                                )
-                                            }
-                                        },
-                                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                    ) { Text("提 Issue", style = MaterialTheme.typography.labelMedium) }
-                                    OutlinedButton(
-                                        onClick = {
-                                            runCatching {
-                                                context.startActivity(
-                                                    Intent(
-                                                        Intent.ACTION_VIEW,
-                                                        Uri.parse("https://github.com/octmicy/OriCampus/issues"),
-                                                    ),
-                                                )
-                                            }
-                                        },
-                                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                    ) { Text("提 Issue", style = MaterialTheme.typography.labelMedium) }
                                     val clipboard = LocalClipboardManager.current
                                     OutlinedButton(
                                         onClick = {
+                                            runCatching {
+                                                context.startActivity(
+                                                    Intent(
+                                                        Intent.ACTION_VIEW,
+                                                        Uri.parse("https://github.com/octmicy/OriCampus/issues"),
+                                                    ),
+                                                )
+                                            }
+                                        },
+                                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                    ) { Text("提 Issue", style = MaterialTheme.typography.labelMedium) }
+                                    if (QQ_GROUP.isNotBlank()) {
+                                        OutlinedButton(
+                                            onClick = { openQqGroup(context, clipboard) },
+                                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                        ) { Text("加入交流群", style = MaterialTheme.typography.labelMedium) }
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
                                             clipboard.setText(AnnotatedString(feedbackTemplate(context)))
-                                            android.widget.Toast.makeText(context, "模板已复制，粘贴到 Issue 里照着填即可", android.widget.Toast.LENGTH_LONG).show()
+                                            android.widget.Toast.makeText(context, "模板已复制，粘贴到群聊或 Issue 里照着填即可", android.widget.Toast.LENGTH_LONG).show()
                                         },
                                         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                     ) { Text("复制模板", style = MaterialTheme.typography.labelMedium) }
@@ -490,6 +619,9 @@ fun ProfileScreen(onLogout: () -> Unit) {
         ReminderDialog(onDismiss = { showReminder = false })
     }
 
+    if (showShare) {
+        cn.edu.xyc.campus.ui.components.RecommendationDialog(automatic = false) { showShare = false }
+    }
     if (showTheme) {
         ThemeScreenDialog(onDismiss = { showTheme = false })
     }
