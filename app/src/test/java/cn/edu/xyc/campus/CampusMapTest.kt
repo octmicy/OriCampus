@@ -50,4 +50,12 @@ class CampusMapTest {
         assertEquals(2, CampusPlaces.landmarks("教学楼").size)
         assertTrue(CampusPlaces.landmarks("主教学楼").isEmpty())
     }
+
+    @Test fun overviewIncludesInnovationCenterWithoutAdmittingOtherSchools() {
+        val place = CampusPlaces.landmarks("创新实践").single()
+        assertEquals("大学生创新实践中心", place.name)
+        assertTrue(place in CampusPlaces.landmarks(""))
+        assertEquals(CampusPlaces.points, CampusPlaces.landmarks(" 新余学院 "))
+        assertFalse(CampusPlaces.matches("创新实践", "其他大学创新实践中心"))
+    }
 }

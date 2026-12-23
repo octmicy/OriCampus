@@ -91,7 +91,7 @@ dependencies {
     implementation(libs.androidx.security.crypto)
     implementation(libs.androidx.glance.appwidget)
     implementation(libs.okhttp)
-    implementation("com.amap.api:3dmap-location-search:11.3.100_loc11.3.101_sea9.8.1")
+    implementation("com.amap.api:navi-3dmap-location-search:11.3.100_3dmap11.3.100_loc11.3.101_sea9.8.1")
     implementation("com.github.skydoves:colorpicker-compose:1.1.2")
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.reorderable) // 宫格拖拽重排（Launcher 式跟手 + 让位动画）

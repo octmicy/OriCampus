@@ -8,6 +8,7 @@ import android.widget.Toast
 import com.amap.api.location.AMapLocationClient
 import com.amap.api.maps.MapsInitializer
 import com.amap.api.maps.model.LatLng
+import com.amap.api.navi.NaviSetting
 import com.amap.api.services.core.ServiceSettings
 import com.amap.api.services.core.LatLonPoint
 import com.amap.api.services.poisearch.PoiSearchV2
@@ -26,36 +27,22 @@ object AmapService {
         ServiceSettings.updatePrivacyAgree(context, agreed)
         AMapLocationClient.updatePrivacyShow(context, true, true)
         AMapLocationClient.updatePrivacyAgree(context, agreed)
+        NaviSetting.updatePrivacyShow(context, true, true)
+        NaviSetting.updatePrivacyAgree(context, agreed)
     }
 
-    suspend fun search(context: Context, term: String, center: LatLng? = null): List<CampusPoi> = withContext(Dispatchers.IO) {
-        val keyword = if (center == null) CampusPlaces.SCHOOL else CampusPlaces.nearbyKeyword(term)
-        val query = PoiSearchV2.Query(keyword, "", "新余市").apply {
+    suspend fun search(context: Context, term: String, center: LatLng): List<CampusPoi> = withContext(Dispatchers.IO) {
+        val query = PoiSearchV2.Query(CampusPlaces.nearbyKeyword(term), "", "新余市").apply {
             cityLimit = true
-            if (center == null) showFields = PoiSearchV2.ShowFields(PoiSearchV2.ShowFields.CHILDREN)
             pageSize = 20
         }
         val search = PoiSearchV2(context.applicationContext, query)
-        if (center != null) {
-            search.bound = PoiSearchV2.SearchBound(LatLonPoint(center.latitude, center.longitude), 1100)
-        }
-        val result = search.searchPOI()
-        buildList {
-            for (poi in result.pois.orEmpty()) {
-                val p = poi.latLonPoint ?: continue
-                val name = poi.title?.takeIf { it.isNotBlank() } ?: continue
-                if (center == null && name != CampusPlaces.SCHOOL) continue
-                if (center != null && !CampusPlaces.matches(term, name)) continue
-                add(CampusPoi(name, poi.snippet.orEmpty(), LatLng(p.latitude, p.longitude)))
-                if (center == null) {
-                    for (child in poi.subPois.orEmpty()) {
-                        val point = child.latLonPoint ?: continue
-                        val title = child.title?.takeIf { it.isNotBlank() } ?: continue
-                        add(CampusPoi(title, child.snippet.orEmpty(), LatLng(point.latitude, point.longitude)))
-                    }
-                    break
-                }
-            }
+        search.bound = PoiSearchV2.SearchBound(LatLonPoint(center.latitude, center.longitude), 1100)
+        search.searchPOI().pois.orEmpty().mapNotNull { poi ->
+            val p = poi.latLonPoint ?: return@mapNotNull null
+            val name = poi.title?.takeIf { it.isNotBlank() && CampusPlaces.matches(term, it) }
+                ?: return@mapNotNull null
+            CampusPoi(name, poi.snippet.orEmpty(), LatLng(p.latitude, p.longitude))
         }
     }
 
@@ -70,14 +57,19 @@ object AmapService {
         open(context, app, web)
     }
 
-    fun walk(context: Context, poi: CampusPoi) {
+    fun walk(context: Context, from: CampusPoi, to: CampusPoi) {
         val app = Uri.parse("amapuri://route/plan/").buildUpon()
-            .appendQueryParameter("dlat", poi.point.latitude.toString())
-            .appendQueryParameter("dlon", poi.point.longitude.toString())
-            .appendQueryParameter("dname", poi.name)
+            .appendQueryParameter("sourceApplication", context.packageName)
+            .appendQueryParameter("slat", from.point.latitude.toString())
+            .appendQueryParameter("slon", from.point.longitude.toString())
+            .appendQueryParameter("sname", from.name)
+            .appendQueryParameter("dlat", to.point.latitude.toString())
+            .appendQueryParameter("dlon", to.point.longitude.toString())
+            .appendQueryParameter("dname", to.name)
             .appendQueryParameter("dev", "0").appendQueryParameter("t", "2").build()
         val web = Uri.parse("https://uri.amap.com/navigation").buildUpon()
-            .appendQueryParameter("to", "${poi.point.longitude},${poi.point.latitude},${poi.name}")
+            .appendQueryParameter("from", "${from.point.longitude},${from.point.latitude},${from.name}")
+            .appendQueryParameter("to", "${to.point.longitude},${to.point.latitude},${to.name}")
             .appendQueryParameter("mode", "walk").appendQueryParameter("coordinate", "gaode")
             .appendQueryParameter("src", context.packageName).build()
         open(context, app, web)

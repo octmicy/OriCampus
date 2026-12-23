@@ -8,17 +8,20 @@ object CampusPlaces {
 
     // 高德底图中的校内地点标记（GCJ-02）。仅代表地标，不能当作楼门坐标。
     data class Landmark(val name: String, val lat: Double, val lon: Double)
-    private val points = listOf(
+    val points = listOf(
         Landmark("图书馆", 27.860507, 114.995547),
         Landmark("第一实验楼", 27.855116, 114.997151),
         Landmark("第二实验楼", 27.858780, 114.992623),
         Landmark("第一食堂", 27.859112, 114.998910),
         Landmark("菜鸟驿站", 27.859681, 114.998991),
         Landmark("南门", 27.853994, 114.995643),
+        Landmark("大学生创新实践中心", 27.855673, 114.996657),
     )
 
-    fun landmarks(term: String) = points.filter {
-        if (term == "校门") it.name.endsWith("门") else matches(term, it.name)
+    fun landmarks(term: String) = when (val key = term.trim().removePrefix(SCHOOL).trim()) {
+        "" -> points
+        "校门" -> points.filter { it.name.endsWith("门") }
+        else -> points.filter { matches(key, it.name) }
     }
 
     fun canEmbed(configured: Boolean, consent: Boolean) = configured && consent
@@ -34,7 +37,7 @@ object CampusPlaces {
 
     fun matches(term: String, title: String): Boolean {
         if (term in categories && ("停车场" in title || "公交站" in title)) return false
-        if (!title.contains(SCHOOL) && otherSchool.containsMatchIn(title)) return false
+        if (!title.contains(SCHOOL) && otherSchool.containsMatchIn(title) && points.none { it.name == title }) return false
         if (term == "校门") return title.contains(SCHOOL) && title.contains("门")
         val compact = title.replace(separator, "")
         return nearbyKeyword(term).split('|').any { compact.contains(it.replace(separator, ""), ignoreCase = true) }
