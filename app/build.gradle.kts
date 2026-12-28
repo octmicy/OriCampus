@@ -30,8 +30,8 @@ android {
         applicationId = "cn.edu.xyc.campus"
         minSdk = 26
         targetSdk = 34
-        versionCode = 25
-        versionName = "0.5.7"
+        versionCode = 26
+        versionName = "0.5.8"
 
         for (name in listOf("PORTAL_KEY", "QQ_GROUP", "AFDIAN_URL")) {
             buildConfigField("String", name, "\"${localProp(name)}\"")
