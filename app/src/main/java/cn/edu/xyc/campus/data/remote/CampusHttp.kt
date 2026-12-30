@@ -4,6 +4,7 @@ import android.webkit.CookieManager
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
@@ -53,11 +54,30 @@ object CampusHttp {
         .build()
 
     /** 手动写入会话 cookie（如登录返回的 token） */
-    fun setCookie(host: String, name: String, value: String) {
+    fun setCookie(host: String, name: String, value: String, secure: Boolean = false) {
         synchronized(cookieStore) {
             cookieStore.removeAll { it.name == name && it.domain == host }
-            cookieStore += Cookie.Builder().name(name).value(value).domain(host).path("/").build()
+            val builder = Cookie.Builder().name(name).value(value).domain(host).path("/")
+            if (secure) builder.secure()
+            cookieStore += builder.build()
         }
+    }
+
+    fun cookieValue(host: String, name: String): String? = synchronized(cookieStore) {
+        val url = "https://$host/".toHttpUrlOrNull() ?: return@synchronized null
+        cookieStore.lastOrNull { it.name == name && it.matches(url) }?.value
+    }
+
+    /**
+     * 电子证 WebView 只需要 CASTGC。显式写入 host-only cookie，不依赖登录响应的
+     * Set-Cookie 是否已被 OkHttp 自动收下；实测该形式可独立完成 CAS → 超星 → libsp 换票。
+     */
+    fun installPortalSsoCookie(castgc: String) {
+        if (castgc.isBlank()) return
+        val cm = CookieManager.getInstance()
+        cm.setAcceptCookie(true)
+        cm.setCookie("https://$PORTAL_HOST/", "CASTGC=$castgc; Path=/; Secure")
+        cm.flush()
     }
 
     /** 把 OkHttp 会话 Cookie 同步到 WebView（请假申请的内嵌学工页面需要登录态） */

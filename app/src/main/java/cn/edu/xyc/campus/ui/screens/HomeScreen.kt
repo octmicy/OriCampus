@@ -58,6 +58,7 @@ import cn.edu.xyc.campus.data.model.SectionTimes
 import cn.edu.xyc.campus.data.model.ThirdApp
 import cn.edu.xyc.campus.data.model.WeekInfo
 import cn.edu.xyc.campus.data.remote.CredentialLauncher
+import cn.edu.xyc.campus.data.remote.CredentialTarget
 import cn.edu.xyc.campus.data.remote.HitokotoApi
 import cn.edu.xyc.campus.data.remote.PortalApi
 import cn.edu.xyc.campus.data.remote.Telemetry
@@ -121,9 +122,6 @@ private val HOME_ENTRIES = listOf(
     HomeEntry(HomePrefs.ENTRY_XG, "学工系统", "🏫", "学工系统"),
     HomeEntry(HomePrefs.ENTRY_ONLINE, "网络教学", "💻", "网络教学系统"),
 )
-
-/** 应用内 WebView 打开目标（首页私有；AppsScreen 有同名 OpenTarget，避免重名） */
-private data class HomeOpenTarget(val name: String, val url: String, val finalHash: String?)
 
 /** 借阅卡行：title 书名 / date 应还日期 / daysLeft 距应还天数（负=已超期，null=日期无法解析） */
 private data class BorrowRow(val title: String, val date: String?, val daysLeft: Long?) {
@@ -264,7 +262,7 @@ fun HomeScreen(onOpenSchedule: () -> Unit, onOpenLeave: () -> Unit, onOpenFood: 
     var showEdit by remember { mutableStateOf(false) }
 
     // ---- 应用内 WebView 打开目标 ----
-    var openTarget by remember { mutableStateOf<HomeOpenTarget?>(null) }
+    var openTarget by remember { mutableStateOf<CredentialTarget?>(null) }
 
     /** 点击快捷入口：电子证走专用解析（等 token+免密链接，同应用宫格/小组件）；请假切 tab；其余门户匹配 → WebView */
     fun openEntry(entry: HomeEntry) {
@@ -284,7 +282,7 @@ fun HomeScreen(onOpenSchedule: () -> Unit, onOpenLeave: () -> Unit, onOpenFood: 
             scope.launch {
                 val target = CredentialLauncher.resolveTarget(context)
                 if (target != null) {
-                    openTarget = HomeOpenTarget(target.name, target.url, target.finalHash)
+                    openTarget = target
                 } else {
                     Toast.makeText(context, "暂无法打开，请稍后再试", Toast.LENGTH_SHORT).show()
                 }
@@ -293,7 +291,7 @@ fun HomeScreen(onOpenSchedule: () -> Unit, onOpenLeave: () -> Unit, onOpenFood: 
         }
         val matched = ScheduleCache.applications["APPS"]?.let { matchPortalApp(it, entry) }
         if (matched != null) {
-            openTarget = HomeOpenTarget(entry.label, matched.ticketUrl(), entry.finalHash)
+            openTarget = CredentialTarget(entry.label, matched.ticketUrl(), entry.finalHash)
             return
         }
         // 门户缓存未命中：拉一次应用列表写回缓存后重试一次；仍失败提示
@@ -306,7 +304,7 @@ fun HomeScreen(onOpenSchedule: () -> Unit, onOpenLeave: () -> Unit, onOpenFood: 
             ScheduleCache.applications["APPS"] = fetched
             val retry = matchPortalApp(fetched, entry)
             if (retry != null) {
-                openTarget = HomeOpenTarget(entry.label, retry.ticketUrl(), entry.finalHash)
+                openTarget = CredentialTarget(entry.label, retry.ticketUrl(), entry.finalHash)
             } else {
                 Toast.makeText(context, "暂无法打开，请稍后再试", Toast.LENGTH_SHORT).show()
             }
@@ -494,10 +492,8 @@ fun HomeScreen(onOpenSchedule: () -> Unit, onOpenLeave: () -> Unit, onOpenFood: 
     }
 
     openTarget?.let { target ->
-        AppWebViewDialog(
-            name = target.name,
-            url = target.url,
-            finalHash = target.finalHash,
+        CredentialHostDialog(
+            target = target,
             onDismiss = { openTarget = null },
         )
     }

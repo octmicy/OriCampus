@@ -39,6 +39,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -63,12 +64,15 @@ import cn.edu.xyc.campus.data.local.AppGridPrefs
 import cn.edu.xyc.campus.data.local.ScheduleCache
 import cn.edu.xyc.campus.data.model.ThirdApp
 import cn.edu.xyc.campus.data.remote.PortalApi
+import cn.edu.xyc.campus.data.remote.CredentialLauncher
+import cn.edu.xyc.campus.data.remote.CredentialTarget
 import cn.edu.xyc.campus.data.remote.SessionStore
 import cn.edu.xyc.campus.data.remote.Telemetry
 import cn.edu.xyc.campus.data.remote.ticketUrl
 import cn.edu.xyc.campus.ui.theme.isAppDarkTheme
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyGridState
+import kotlinx.coroutines.launch
 
 /** 应用白名单：门户名称 → 展示名 / 本地图标 /（可选）SPA 落地路由 */
 private data class AppEntry(
@@ -93,8 +97,6 @@ private val ALLOWED = listOf(
     AppEntry("网络教学系统", iconRes = R.drawable.app_online, iconDarkRes = R.drawable.app_online_dark),
 )
 
-private data class OpenTarget(val name: String, val url: String, val finalHash: String?)
-
 /**
  * 遥测用的稳定入口 key：英文、只增不改，中文名留给看板映射。
  * 入口增删时改这里，不要改词表里的旧值。
@@ -113,13 +115,17 @@ private fun telemetryKey(portalName: String): String = when (portalName) {
 }
 
 @Composable
-fun AppsScreen(openFoodRequest: Boolean = false, onOpenFoodHandled: () -> Unit = {}) {
+fun AppsScreen(
+    openFoodRequest: Boolean = false,
+    onOpenFoodHandled: () -> Unit = {},
+) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     var loading by rememberSaveable { mutableStateOf(true) }
     var error by rememberSaveable { mutableStateOf<String?>(null) }
     var reloadKey by rememberSaveable { mutableStateOf(0) }
-    var openTarget by remember { mutableStateOf<OpenTarget?>(null) }
+    var openTarget by remember { mutableStateOf<CredentialTarget?>(null) }
     var showZongce by remember { mutableStateOf(false) }
     var showGrades by remember { mutableStateOf(false) }
     var showFood by remember { mutableStateOf(false) }
@@ -158,6 +164,8 @@ fun AppsScreen(openFoodRequest: Boolean = false, onOpenFoodHandled: () -> Unit =
     val apps = remember(all) {
         ALLOWED.mapNotNull { entry ->
             if (entry.native || entry.comingSoon) return@mapNotNull entry to null
+            // 电子证已经走固定官方深链，不再依赖门户应用列表；接口故障时入口仍应可用。
+            if (entry.portalName == CredentialLauncher.LIBRARY_PORTAL_NAME) return@mapNotNull entry to null
             all.filter { it.name == entry.portalName && it.href.isNotBlank() }.let { candidates ->
                 candidates.firstOrNull { it.href.contains("xyoauthlogin") }
                     ?: candidates.firstOrNull()
@@ -270,8 +278,18 @@ fun AppsScreen(openFoodRequest: Boolean = false, onOpenFoodHandled: () -> Unit =
                                                 "今天吃什么" -> showFood = true
                                                 else -> showGrades = true
                                             }
+                                            entry.portalName == CredentialLauncher.LIBRARY_PORTAL_NAME -> {
+                                                scope.launch {
+                                                    val target = CredentialLauncher.resolveTarget(context)
+                                                    if (target != null) {
+                                                        openTarget = target
+                                                    } else {
+                                                        Toast.makeText(context, "暂无法打开，请稍后再试", Toast.LENGTH_SHORT).show()
+                                                    }
+                                                }
+                                            }
                                             else -> app?.let {
-                                                openTarget = OpenTarget(entry.label, it.ticketUrl(), entry.finalHash)
+                                                openTarget = CredentialTarget(entry.label, it.ticketUrl(), entry.finalHash)
                                             }
                                         }
                                     },
@@ -298,10 +316,8 @@ fun AppsScreen(openFoodRequest: Boolean = false, onOpenFoodHandled: () -> Unit =
     }
 
     openTarget?.let { target ->
-        AppWebViewDialog(
-            name = target.name,
-            url = target.url,
-            finalHash = target.finalHash,
+        CredentialHostDialog(
+            target = target,
             onDismiss = { openTarget = null },
         )
     }

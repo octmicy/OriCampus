@@ -27,6 +27,7 @@ okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhtt
 kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
 androidx-glance-appwidget = { group = "androidx.glance", name = "glance-appwidget", version.ref = "glance" }
 reorderable = { module = "sh.calvin.reorderable:reorderable", version.ref = "reorderable" }
+test-json = { module = "org.json:json", version = "20180813" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

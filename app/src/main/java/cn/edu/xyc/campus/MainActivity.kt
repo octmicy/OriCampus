@@ -13,6 +13,8 @@ import cn.edu.xyc.campus.data.local.CustomCourseStore
 import cn.edu.xyc.campus.data.local.ScheduleCache
 import cn.edu.xyc.campus.data.local.ThemeStore
 import cn.edu.xyc.campus.data.remote.CredentialLauncher
+import cn.edu.xyc.campus.data.remote.CredentialRequestMode
+import cn.edu.xyc.campus.data.remote.CredentialTrace
 import cn.edu.xyc.campus.data.remote.Telemetry
 import cn.edu.xyc.campus.ui.AppRoot
 import cn.edu.xyc.campus.ui.anim.Motion
@@ -33,6 +35,7 @@ class MainActivity : ComponentActivity() {
         CredStore.init(this)
         Telemetry.init(this) // 匿名遥测：只上报启动/后台，不含业务数据；「我的」可关
         CrashLog.install(this) // 全局崩溃处理器：未捕获异常落盘本地（不上传），下次启动提示附带反馈
+        CredentialTrace.init(this) // debug 构建的脱敏时延打点，release 不写文件
         CustomCourseStore.init(this)
         ThemeStore.init(this)
         ScheduleCache.init(this)
@@ -82,7 +85,19 @@ class MainActivity : ComponentActivity() {
         if (intent?.getBooleanExtra(CredentialLauncher.EXTRA_OPEN_CREDENTIAL, false) == true) {
             // 一次性消费：立即移除标记，防止系统重放任务 baseIntent（最近任务/桌面恢复）时重复直达电子证
             intent.removeExtra(CredentialLauncher.EXTRA_OPEN_CREDENTIAL)
-            CredentialLauncher.request()
+            val probe = if (BuildConfig.DEBUG) {
+                intent.getStringExtra(EXTRA_CREDENTIAL_PROBE)
+            } else {
+                null
+            }
+            intent.removeExtra(EXTRA_CREDENTIAL_PROBE)
+            val mode = when (probe) {
+                "webview" -> CredentialRequestMode.WEBVIEW
+                "native" -> CredentialRequestMode.NATIVE
+                "fallback" -> CredentialRequestMode.FALLBACK_PROBE
+                else -> CredentialRequestMode.AUTO
+            }
+            CredentialLauncher.request(mode)
         }
     }
 
@@ -96,5 +111,6 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_OPEN_SCHEDULE = "cn.edu.xyc.campus.extra.OPEN_SCHEDULE"
+        private const val EXTRA_CREDENTIAL_PROBE = "cred_probe"
     }
 }

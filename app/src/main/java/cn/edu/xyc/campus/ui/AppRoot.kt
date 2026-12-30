@@ -55,7 +55,7 @@ import cn.edu.xyc.campus.data.remote.Telemetry
 import cn.edu.xyc.campus.data.remote.SessionStore
 import cn.edu.xyc.campus.data.remote.UpdateChecker
 import cn.edu.xyc.campus.ui.components.TelemetryConsentDialog
-import cn.edu.xyc.campus.ui.screens.AppWebViewDialog
+import cn.edu.xyc.campus.ui.screens.CredentialHostDialog
 import cn.edu.xyc.campus.ui.screens.LoginScreen
 import cn.edu.xyc.campus.ui.screens.MainTabs
 import cn.edu.xyc.campus.ui.screens.feedbackTemplate
@@ -97,8 +97,7 @@ fun AppRoot() {
                             when (val r = PortalApi.login(cred.account, cred.password)) {
                                 is LoginResult.Success -> {
                                     // 只换会话，不清 ScheduleCache：缓存与会话无关，清了会让课表页冷启动闪 loading
-                                    SessionStore.token = r.token
-                                    SessionStore.account = cred.account
+                                    SessionStore.acceptLogin(r, cred.account)
                                 }
                                 else -> Unit // 静默失败：等接口报会话过期时由页面级重试兜底
                             }
@@ -165,8 +164,7 @@ fun AppRoot() {
         when (val r = PortalApi.login(cred.account, cred.password)) {
             is LoginResult.Success -> {
                 android.util.Log.d("XycApp", "auto login OK")
-                SessionStore.token = r.token
-                SessionStore.account = cred.account
+                SessionStore.acceptLogin(r, cred.account)
                 loggedIn = true
                 loginMessage = ""
                 // 登录前就添加了课表小组件的场景：拿到会话后立即刷新一次
@@ -246,8 +244,8 @@ fun AppRoot() {
     // 小组件「图书馆电子证」点击事件（Channel 一次性消费，不会跨启动重放）：
     // 解析目标（未登录时内部等待自动登录）→ 弹应用内 WebView
     LaunchedEffect(Unit) {
-        CredentialLauncher.requests.consumeAsFlow().collect {
-            val target = CredentialLauncher.resolveTarget(context)
+        CredentialLauncher.requests.consumeAsFlow().collect { request ->
+            val target = CredentialLauncher.resolveTarget(context, request.mode)
             if (target == null) {
                 android.widget.Toast.makeText(
                     context,
@@ -263,10 +261,8 @@ fun AppRoot() {
 
     // 电子证直达 WebView（与宫格「图书馆电子证」同链路：ticket 免密 + SPA 自动落地目标路由）
     credentialTarget?.let { t ->
-        AppWebViewDialog(
-            name = t.name,
-            url = t.url,
-            finalHash = t.finalHash,
+        CredentialHostDialog(
+            target = t,
             onDismiss = { credentialTarget = null },
         )
     }

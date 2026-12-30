@@ -9,8 +9,11 @@ import org.json.JSONObject
 
 /** 登录结果 */
 sealed class LoginResult {
-    /** 成功：token 为门户会话令牌 */
-    data class Success(val token: String) : LoginResult()
+    /**
+     * 成功：token 为门户会话令牌；castgc 是换取图书馆/超星 SSO 会话的票据。
+     * castgc 给默认值，兼容只关心门户 token 的旧调用点与测试。
+     */
+    data class Success(val token: String, val castgc: String = "") : LoginResult()
 
     /** 新设备风控：需要短信验证绑定设备 */
     data class NeedSms(val message: String) : LoginResult()
@@ -28,10 +31,21 @@ sealed class LoginResult {
 /** 登录态内存持有（M4 再做加密持久化） */
 object SessionStore {
     var token: String? = null
+    var castgc: String? = null
     var account: String = ""
+    /** 最近一次门户账密登录成功的本机时间；用于 JWT 到期后刷新可能已过期的 CASTGC。 */
+    var loginAtWallMs: Long = 0L
 
     /** SSO 落地页 HTML（内含 wapLogin 菜单签名），由 ensureJwxtSession 填充 */
     var jwxtHomeHtml: String? = null
+
+    /** 所有登录成功路径共用，避免手动登录/冷启动自动登录/后台重登漏掉 CASTGC。 */
+    fun acceptLogin(result: LoginResult.Success, account: String) {
+        token = result.token
+        castgc = result.castgc.takeIf { it.isNotBlank() }
+        this.account = account
+        loginAtWallMs = System.currentTimeMillis()
+    }
 }
 
 /** 学院信息门户（正方 CampusHoy）客户端 */
@@ -74,8 +88,12 @@ object PortalApi {
                 when (val code = obj.optString("code")) {
                     "200" -> {
                         val token = obj.optString("token")
+                        val castgc = obj.optJSONObject("data")?.optString("CASTGC").orEmpty()
                         CampusHttp.setCookie(CampusHttp.PORTAL_HOST, "token", token)
-                        LoginResult.Success(token)
+                        if (castgc.isNotBlank()) {
+                            CampusHttp.setCookie(CampusHttp.PORTAL_HOST, "CASTGC", castgc, secure = true)
+                        }
+                        LoginResult.Success(token, castgc)
                     }
                     "1111" -> LoginResult.NeedSms(obj.optString("message"))
                     else -> LoginResult.Failure(code, obj.optString("message"))
@@ -125,6 +143,8 @@ object PortalApi {
 
     fun clearSession() {
         SessionStore.token = null
+        SessionStore.castgc = null
+        SessionStore.loginAtWallMs = 0L
         SessionStore.jwxtHomeHtml = null
         CampusHttp.clearSession()
     }

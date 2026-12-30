@@ -92,8 +92,7 @@ fun LoginScreen(
         scope.launch {
             val msg = when (val r = PortalApi.login(studentId.trim(), password)) {
                 is LoginResult.Success -> {
-                    SessionStore.token = r.token
-                    SessionStore.account = studentId.trim()
+                    SessionStore.acceptLogin(r, studentId.trim())
                     // 加密保存凭证，冷启动静默重登
                     if (rememberPwd) CredStore.save(studentId.trim(), password)
                     onLoginSuccess()

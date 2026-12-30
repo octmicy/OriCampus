@@ -3,6 +3,7 @@ package cn.edu.xyc.campus.data.local
 import android.content.Context
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import cn.edu.xyc.campus.data.remote.LibraryAuth
 
 data class StoredCredential(
     val account: String,
@@ -18,6 +19,10 @@ object CredStore {
     private const val FILE = "xyc_secure_prefs"
     private const val KEY_ACCOUNT = "account"
     private const val KEY_PASSWORD = "password"
+    private const val KEY_LIBRARY_JWT = "library_jwt"
+    private const val KEY_LIBRARY_HEADER = "library_jwt_header"
+    private const val KEY_LIBRARY_EXP = "library_jwt_exp"
+    private const val KEY_LIBRARY_ACCOUNT = "library_account"
 
     private lateinit var appContext: Context
 
@@ -50,6 +55,38 @@ object CredStore {
         val pwd = prefs.getString(KEY_PASSWORD, null) ?: return null
         if (acc.isBlank() || pwd.isBlank()) return null
         return StoredCredential(acc, pwd)
+    }
+
+    /**
+     * JWT 与账号密码同在 Keystore 保护的 EncryptedSharedPreferences 中，退出登录时随 clear() 一起消失。
+     * 绑定账号读取，换账号后不会沿用上一人的图书馆会话。
+     */
+    fun saveLibraryAuth(account: String, auth: LibraryAuth) {
+        if (account.isBlank() || !auth.isUsableAt()) return
+        prefs.edit()
+            .putString(KEY_LIBRARY_ACCOUNT, account)
+            .putString(KEY_LIBRARY_JWT, auth.jwt)
+            .putString(KEY_LIBRARY_HEADER, auth.headerName)
+            .putLong(KEY_LIBRARY_EXP, auth.expiresAtSec)
+            .apply()
+    }
+
+    fun loadLibraryAuth(account: String): LibraryAuth? {
+        if (account.isBlank()) return null
+        if (prefs.getString(KEY_LIBRARY_ACCOUNT, null) != account) return null
+        val jwt = prefs.getString(KEY_LIBRARY_JWT, null).orEmpty()
+        val header = prefs.getString(KEY_LIBRARY_HEADER, null).orEmpty()
+        val exp = prefs.getLong(KEY_LIBRARY_EXP, 0L)
+        return LibraryAuth(jwt, header, exp).takeIf { it.isUsableAt() }
+    }
+
+    fun clearLibraryAuth() {
+        prefs.edit()
+            .remove(KEY_LIBRARY_JWT)
+            .remove(KEY_LIBRARY_HEADER)
+            .remove(KEY_LIBRARY_EXP)
+            .remove(KEY_LIBRARY_ACCOUNT)
+            .apply()
     }
 
     fun clear() {

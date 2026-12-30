@@ -30,8 +30,8 @@ android {
         applicationId = "cn.edu.xyc.campus"
         minSdk = 26
         targetSdk = 34
-        versionCode = 26
-        versionName = "0.5.8"
+        versionCode = 27
+        versionName = "0.5.9"
 
         for (name in listOf("PORTAL_KEY", "QQ_GROUP", "AFDIAN_URL")) {
             buildConfigField("String", name, "\"${localProp(name)}\"")
@@ -91,4 +91,6 @@ dependencies {
     implementation(libs.reorderable) // 宫格拖拽重排（Launcher 式跟手 + 让位动画）
     debugImplementation(libs.androidx.ui.tooling)
     testImplementation("junit:junit:4.13.2")
+    // Exercise the platform JSON parser contract on the JVM, not Android's stub methods.
+    testImplementation(libs.test.json)
 }

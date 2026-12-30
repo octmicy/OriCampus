@@ -1,6 +1,6 @@
 {
-  "version": "0.5.7",
-  "url": "https://github.com/octmicy/OriCampus/releases/download/v0.5.7/oricampus-v0.5.7.apk",
-  "fallback_url": "https://cnb.cool/OriCampus/OriCampus/-/releases/download/v0.5.7/oricampus-v0.5.7.apk",
-  "notes": "修复请假页滑不动；补齐上传材料（拍照/相册）与获取定位"
+  "version": "0.5.9",
+  "url": "https://cnb.cool/OriCampus/OriCampus/-/releases/download/v0.5.9/oricampus-v0.5.9.apk",
+  "fallback_url": "https://github.com/octmicy/OriCampus/releases/download/v0.5.9/oricampus-v0.5.9.apk",
+  "notes": "图书馆电子证新增原生极速取码与自动换码，失败自动回退；统一保存登录票据并同步借阅数据"
 }

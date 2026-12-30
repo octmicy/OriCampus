@@ -6,6 +6,7 @@ import android.graphics.Color as AndroidColor
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -50,6 +51,10 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import cn.edu.xyc.campus.data.remote.CampusHttp
+import cn.edu.xyc.campus.data.remote.CredentialTrace
+import cn.edu.xyc.campus.data.remote.LibraryCredentialProtocol
+import cn.edu.xyc.campus.data.remote.SessionStore
+import cn.edu.xyc.campus.data.local.CredStore
 import cn.edu.xyc.campus.ui.components.composeDragScroll
 import androidx.compose.runtime.DisposableEffect
 
@@ -127,8 +132,40 @@ internal fun AppWebViewDialog(
         }
     }
 
+    /** 官方 SPA 落地后立即从同源非 HttpOnly cookie 捕获 JWT；只存加密存储，不写日志。 */
+    fun captureLibraryAuth(view: WebView) {
+        val url = view.url ?: return
+        val host = Uri.parse(url).host ?: return
+        if (host != "findxyc.libsp.cn" && host != "mfindxyc.libsp.cn") return
+        val raw = CookieManager.getInstance().getCookie("https://$host/").orEmpty()
+        val auth = LibraryCredentialProtocol.parseLibraryAuthCookies(raw) ?: return
+        val account = SessionStore.account
+        if (account.isNotBlank()) CredStore.saveLibraryAuth(account, auth)
+    }
+
+    /** WebView 的路由先于码图就绪：轮询真实 <img> 的加载状态，只在双码和有效期文案都出现时记时。 */
+    fun watchCredentialRendered(view: WebView, attempt: Int = 0) {
+        if (attempt > 250) return
+        view.evaluateJavascript(
+            "(function(){try{var n=0,a=document.images||[];" +
+                "for(var i=0;i<a.length;i++){var m=a[i];if(m&&m.naturalWidth>0&&m.naturalHeight>0&&(m.src||'').indexOf('data:image/png;base64,')===0)n++;}" +
+                "return n>=2&&!!document.body&&document.body.innerText.indexOf('电子证有效期')>=0;" +
+                "}catch(e){return false;}})()",
+        ) { value ->
+            if (value == "true") {
+                CredentialTrace.markWebReady()
+            } else {
+                view.postDelayed({ watchCredentialRendered(view, attempt + 1) }, 40)
+            }
+        }
+    }
+
     val library = remember(webView) {
-        LibraryNavigation(webView, handler, finalHash) { syncBorrows(webView) }
+        LibraryNavigation(webView, handler, finalHash) {
+            captureLibraryAuth(webView)
+            syncBorrows(webView)
+            watchCredentialRendered(webView)
+        }
     }
 
     DisposableEffect(webView, library) {
@@ -187,6 +224,13 @@ internal fun AppWebViewDialog(
 
     LaunchedEffect(Unit) {
         CampusHttp.syncToWebView()
+        if (finalHash != null) {
+            CredentialTrace.markWebStart()
+            // 显式注入唯一必要的 CASTGC，覆盖 CookieJar 未收到或同名 cookie 被覆盖的情况。
+            SessionStore.castgc?.takeIf { it.isNotBlank() }?.let {
+                CampusHttp.installPortalSsoCookie(it)
+            }
+        }
         webView.loadUrl(url)
     }
 
