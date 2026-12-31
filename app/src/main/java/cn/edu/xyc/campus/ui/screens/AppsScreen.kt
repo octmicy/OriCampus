@@ -85,7 +85,8 @@ private data class AppEntry(
     val comingSoon: Boolean = false, // 敬请期待占位：点击仅提示制作中
 )
 
-private val ALLOWED = listOf(
+private val ALLOWED = listOfNotNull(
+    if (cn.edu.xyc.campus.BuildConfig.DEBUG) AppEntry("校园地图", iconRes = R.drawable.ic_walk_test, native = true) else null,
     AppEntry("成绩查询", "成绩查询", R.drawable.app_grades, R.drawable.app_grades_dark, native = true),
     AppEntry("综测计算", "综测计算", R.drawable.app_zongce, R.drawable.app_zongce_dark, native = true),
     AppEntry("今天吃什么", "今天吃什么", R.drawable.app_food, R.drawable.app_food_dark, native = true),
@@ -118,6 +119,7 @@ private fun telemetryKey(portalName: String): String = when (portalName) {
 fun AppsScreen(
     openFoodRequest: Boolean = false,
     onOpenFoodHandled: () -> Unit = {},
+    onOpenWalk: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -276,6 +278,7 @@ fun AppsScreen(
                                             entry.native -> when (entry.portalName) {
                                                 "综测计算" -> showZongce = true
                                                 "今天吃什么" -> showFood = true
+                                                "校园地图" -> onOpenWalk?.invoke()
                                                 else -> showGrades = true
                                             }
                                             entry.portalName == CredentialLauncher.LIBRARY_PORTAL_NAME -> {

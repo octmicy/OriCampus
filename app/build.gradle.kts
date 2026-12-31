@@ -33,6 +33,10 @@ android {
         versionCode = 27
         versionName = "0.5.9"
 
+        val amapKey = localProp("AMAP_ANDROID_KEY").trim()
+        manifestPlaceholders["amapKey"] = amapKey
+        buildConfigField("boolean", "HAS_AMAP_KEY", amapKey.isNotEmpty().toString())
+
         for (name in listOf("PORTAL_KEY", "QQ_GROUP", "AFDIAN_URL")) {
             buildConfigField("String", name, "\"${localProp(name)}\"")
         }
@@ -52,6 +56,11 @@ android {
     }
 
     buildTypes {
+        // Map survey launcher, same application ID and debug signature.
+        create("walk") {
+            initWith(getByName("debug"))
+            matchingFallbacks += "debug"
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -86,6 +95,7 @@ dependencies {
     implementation(libs.androidx.security.crypto)
     implementation(libs.androidx.glance.appwidget)
     implementation(libs.okhttp)
+    implementation("com.amap.api:navi-3dmap-location-search:11.3.100_3dmap11.3.100_loc11.3.101_sea9.8.1")
     implementation("com.github.skydoves:colorpicker-compose:1.1.2")
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.reorderable) // 宫格拖拽重排（Launcher 式跟手 + 让位动画）

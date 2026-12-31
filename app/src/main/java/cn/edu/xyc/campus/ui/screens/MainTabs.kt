@@ -46,7 +46,10 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import cn.edu.xyc.campus.ui.anim.Motion
 import cn.edu.xyc.campus.ui.components.ThemeImage
 import cn.edu.xyc.campus.ui.theme.isAppDarkTheme
+import cn.edu.xyc.campus.BuildConfig
 import cn.edu.xyc.campus.ui.TabRequests
+import cn.edu.xyc.campus.walk.WalkEntry
+import cn.edu.xyc.campus.walk.WalkDialog
 
 private data class Tab(val key: String, val iconRes: Int, val iconDarkRes: Int, val label: String)
 
@@ -72,6 +75,7 @@ fun MainTabs(onLogout: () -> Unit) {
 
     // 首页「今天吃什么」卡片 → 切到应用 tab 并把转盘页顶出来
     var openFood by remember { mutableStateOf(false) }
+    var walkEntry by remember { mutableStateOf<WalkEntry?>(null) }
 
     // 桌面课程小组件点击 → 直接落到课表页（冷启动/热启动都靠这条信号）
     val scheduleTick by TabRequests.scheduleTick.collectAsState()
@@ -172,6 +176,7 @@ fun MainTabs(onLogout: () -> Unit) {
                             3 -> AppsScreen(
                                 openFoodRequest = openFood,
                                 onOpenFoodHandled = { openFood = false },
+                                onOpenWalk = if (BuildConfig.DEBUG) ({ walkEntry = WalkEntry.Browse }) else null,
                             )
                             else -> ProfileScreen(onLogout = onLogout)
                         }
@@ -180,6 +185,7 @@ fun MainTabs(onLogout: () -> Unit) {
             }
         }
     }
+    walkEntry?.let { entry -> WalkDialog(entry, onDismiss = { walkEntry = null }) }
 }
 
 /**
