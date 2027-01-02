@@ -1,6 +1,6 @@
 package cn.edu.xyc.campus.ui.screens
 
-import android.widget.Toast
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,10 +12,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -25,8 +28,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,14 +42,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import cn.edu.xyc.campus.data.local.BorrowStore
-import cn.edu.xyc.campus.R
 import cn.edu.xyc.campus.data.local.FoodCategories
 import cn.edu.xyc.campus.data.local.HomePrefs
 import cn.edu.xyc.campus.data.local.Quote
@@ -55,16 +60,16 @@ import cn.edu.xyc.campus.data.local.ScheduleCache
 import cn.edu.xyc.campus.data.local.TodayStore
 import cn.edu.xyc.campus.data.model.Course
 import cn.edu.xyc.campus.data.model.SectionTimes
-import cn.edu.xyc.campus.data.model.ThirdApp
 import cn.edu.xyc.campus.data.model.WeekInfo
-import cn.edu.xyc.campus.data.remote.CredentialLauncher
-import cn.edu.xyc.campus.data.remote.CredentialTarget
 import cn.edu.xyc.campus.data.remote.HitokotoApi
-import cn.edu.xyc.campus.data.remote.PortalApi
-import cn.edu.xyc.campus.data.remote.Telemetry
 import cn.edu.xyc.campus.data.remote.TermUtils
 import cn.edu.xyc.campus.data.remote.WeatherApi
-import cn.edu.xyc.campus.data.remote.ticketUrl
+import cn.edu.xyc.campus.study.homeStart
+import cn.edu.xyc.campus.ui.AppCatalog
+import cn.edu.xyc.campus.ui.AppEntry
+import cn.edu.xyc.campus.ui.study.StudyHomeCard
+import cn.edu.xyc.campus.ui.study.rememberStudyStore
+import cn.edu.xyc.campus.ui.study.studyDay
 import cn.edu.xyc.campus.ui.theme.FoodColors
 import cn.edu.xyc.campus.ui.theme.isAppDarkTheme
 import kotlinx.coroutines.Dispatchers
@@ -76,7 +81,6 @@ import java.util.Locale
 import kotlin.random.Random
 import androidx.compose.ui.draw.drawBehind
 import cn.edu.xyc.campus.ui.components.CourseTimeline
-import cn.edu.xyc.campus.ui.components.SatelliteItem
 import cn.edu.xyc.campus.ui.components.SatelliteRow
 import cn.edu.xyc.campus.ui.components.OrbitHeader
 import cn.edu.xyc.campus.ui.theme.OrbitPalette
@@ -101,27 +105,6 @@ private val DATE_FMT = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { isLenie
 
 /** 星期文案（下标 = xqj-1，xqj 1=周一 … 7=周日） */
 private val WEEKDAY_LABELS = arrayOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
-
-/**
- * 首页快捷入口候选（6 个）。
- * key 对应 HomePrefs 显隐持久化；打开走门户应用匹配 → ticket 免密 URL → 应用内 WebView。
- * 请假不走门户匹配（直接复用学工登录链），portalName 留空。
- */
-private data class HomeEntry(
-    val key: String,          // HomePrefs 显隐 key
-    val label: String,        // 展示名
-    val emoji: String,        // 入口图标（门户应用无图标资源，用 emoji 表意）
-    val portalName: String,   // 门户 /app/getApplication 返回的 name 匹配
-    val finalHash: String? = null, // 应用内 WebView 的 SPA 落地路由（仅 libsp 域生效）
-)
-
-private val HOME_ENTRIES = listOf(
-    HomeEntry(HomePrefs.ENTRY_LIBRARY, "电子证", "🎫", CredentialLauncher.LIBRARY_PORTAL_NAME, finalHash = CredentialLauncher.LIBRARY_ROUTE),
-    HomeEntry(HomePrefs.ENTRY_LEAVE, "请假申请", "📝", portalName = ""),
-    HomeEntry(HomePrefs.ENTRY_JWXT, "教务系统", "🎓", "教务系统"),
-    HomeEntry(HomePrefs.ENTRY_XG, "学工系统", "🏫", "学工系统"),
-    HomeEntry(HomePrefs.ENTRY_ONLINE, "网络教学", "💻", "网络教学系统"),
-)
 
 /** 借阅卡行：title 书名 / date 应还日期 / daysLeft 距应还天数（负=已超期，null=日期无法解析） */
 private data class BorrowRow(val title: String, val date: String?, val daysLeft: Long?) {
@@ -210,12 +193,6 @@ private fun courseStartEnd(c: Course): Pair<Long, Long>? {
     return start to end
 }
 
-/** 门户应用匹配：同名且 href 非空，优先 xyoauthlogin 链接（与 AppsScreen 白名单逻辑一致） */
-private fun matchPortalApp(apps: List<ThirdApp>, entry: HomeEntry): ThirdApp? {
-    val candidates = apps.filter { it.name == entry.portalName && it.href.isNotBlank() }
-    return candidates.firstOrNull { it.href.contains("xyoauthlogin") } ?: candidates.firstOrNull()
-}
-
 // ==================== 首页主体 ====================
 
 /**
@@ -223,10 +200,14 @@ private fun matchPortalApp(apps: List<ThirdApp>, entry: HomeEntry): ThirdApp? {
  * 所有卡片随数据缺失自动隐藏；天气/摘录异步加载失败静默降级。
  */
 @Composable
-fun HomeScreen(onOpenSchedule: () -> Unit, onOpenLeave: () -> Unit, onOpenFood: () -> Unit = {}) {
+fun HomeScreen(
+    active: Boolean,
+    onOpenSchedule: () -> Unit,
+    onOpenLeave: () -> Unit,
+    onOpenFood: () -> Unit = {},
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val dark = isAppDarkTheme()
 
     // ---- 天气（null = 未加载/失败，整条不渲染；失败静默）----
     var weather by remember { mutableStateOf<WeatherApi.Weather?>(null) }
@@ -239,7 +220,7 @@ fun HomeScreen(onOpenSchedule: () -> Unit, onOpenLeave: () -> Unit, onOpenFood: 
         quote = HitokotoApi.fetch() ?: QuoteStore.random(quote)
     }
     // 每次回到前台再拉一次（同一天多次进入也能换新）
-    val quoteLifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    val quoteLifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(quoteLifecycleOwner) {
         var skipFirst = true
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
@@ -256,60 +237,14 @@ fun HomeScreen(onOpenSchedule: () -> Unit, onOpenLeave: () -> Unit, onOpenFood: 
     }
 
     // ---- 快捷入口显隐（null = 从未自定义 → 默认前 3 个）----
-    var enabledEntries by remember {
-        mutableStateOf(HomePrefs.getEnabled(context) ?: HomePrefs.DEFAULT_ENTRIES)
-    }
+    var enabledEntries by remember { mutableStateOf(HomePrefs.getEnabled(context)) }
+    val shortcuts = remember(enabledEntries) { AppCatalog.visibleHome(enabledEntries) }
     var showEdit by remember { mutableStateOf(false) }
-
-    // ---- 应用内 WebView 打开目标 ----
-    var openTarget by remember { mutableStateOf<CredentialTarget?>(null) }
-
-    /** 点击快捷入口：电子证走专用解析（等 token+免密链接，同应用宫格/小组件）；请假切 tab；其余门户匹配 → WebView */
-    fun openEntry(entry: HomeEntry) {
-        Telemetry.entryOpen(
-            entry = entry.key,
-            kind = if (entry.key == HomePrefs.ENTRY_LEAVE) "tab" else "portal",
-            source = "home",
-        )
-        // 请假直达底部「请假」tab：LeaveScreen 自带完整学工登录链与表单路由
-        if (entry.key == HomePrefs.ENTRY_LEAVE) {
-            onOpenLeave()
-            return
-        }
-        // 电子证复用 CredentialLauncher 专用解析（resolveTarget 内部等待会话就绪并优先 xyoauthlogin），
-        // 与应用宫格「图书馆电子证」、桌面小组件点击完全同源，避免通用匹配在会话未就绪时打不开
-        if (entry.key == HomePrefs.ENTRY_LIBRARY) {
-            scope.launch {
-                val target = CredentialLauncher.resolveTarget(context)
-                if (target != null) {
-                    openTarget = target
-                } else {
-                    Toast.makeText(context, "暂无法打开，请稍后再试", Toast.LENGTH_SHORT).show()
-                }
-            }
-            return
-        }
-        val matched = ScheduleCache.applications["APPS"]?.let { matchPortalApp(it, entry) }
-        if (matched != null) {
-            openTarget = CredentialTarget(entry.label, matched.ticketUrl(), entry.finalHash)
-            return
-        }
-        // 门户缓存未命中：拉一次应用列表写回缓存后重试一次；仍失败提示
-        scope.launch {
-            val fetched = PortalApi.getApplications().getOrNull()
-            if (fetched == null) {
-                Toast.makeText(context, "暂无法打开，请稍后再试", Toast.LENGTH_SHORT).show()
-                return@launch
-            }
-            ScheduleCache.applications["APPS"] = fetched
-            val retry = matchPortalApp(fetched, entry)
-            if (retry != null) {
-                openTarget = CredentialTarget(entry.label, retry.ticketUrl(), entry.finalHash)
-            } else {
-                Toast.makeText(context, "暂无法打开，请稍后再试", Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
+    // 底栏页面常驻。切走时仅丢弃待打开的目标，避免慢请求在别的标签弹出。
+    var opened by remember(active) { mutableStateOf<AppEntry?>(null) }
+    val study = rememberStudyStore()
+    val studyStart = study?.snapshot?.collectAsState()?.value?.state?.homeStart
+    if (study != null && studyStart != null) studyDay(study, studyStart)
 
     // ---- 今日课程数据：优先小组件落盘快照（文件 IO，后台线程加载），
     //      无快照或找不到周 → 回退课表内存缓存（状态读取，后台加载完成自动补上）----
@@ -352,33 +287,6 @@ fun HomeScreen(onOpenSchedule: () -> Unit, onOpenLeave: () -> Unit, onOpenFood: 
     }
 
     val palette = rememberOrbitPalette()
-    // 卫星条：按用户启用的快捷入口生成，图标与光晕同色系
-    val satellites = remember(enabledEntries) {
-        HOME_ENTRIES.filter { it.key in enabledEntries }.map { e ->
-            val ic = when (e.key) {
-                HomePrefs.ENTRY_LIBRARY -> R.drawable.app_library
-                HomePrefs.ENTRY_LEAVE -> R.drawable.nav_leave
-                HomePrefs.ENTRY_JWXT -> R.drawable.app_jwxt
-                HomePrefs.ENTRY_XG -> R.drawable.app_xg
-                else -> R.drawable.app_online
-            }
-            val icDark = when (e.key) {
-                HomePrefs.ENTRY_LIBRARY -> R.drawable.app_library_dark
-                HomePrefs.ENTRY_LEAVE -> R.drawable.nav_leave_dark
-                HomePrefs.ENTRY_JWXT -> R.drawable.app_jwxt_dark
-                HomePrefs.ENTRY_XG -> R.drawable.app_xg_dark
-                else -> R.drawable.app_online_dark
-            }
-            val halo = when (e.key) {
-                HomePrefs.ENTRY_LIBRARY -> Color(0xFF4CC38A)
-                HomePrefs.ENTRY_LEAVE -> Color(0xFF3BBDD8)
-                HomePrefs.ENTRY_JWXT -> Color(0xFF6C8CFF)
-                HomePrefs.ENTRY_XG -> Color(0xFFFF6B9D)
-                else -> Color(0xFFA07BFF)
-            }
-            SatelliteItem(e.key, e.label, ic, icDark, halo)
-        }
-    }
     val nowCal = java.util.Calendar.getInstance()
     val displayName = ScheduleCache.profileData["PROFILE"]?.info?.name?.takeIf { it.isNotBlank() }
         ?: ScheduleCache.weekData.values.firstOrNull()?.second?.name?.takeIf { it.isNotBlank() }
@@ -468,12 +376,21 @@ fun HomeScreen(onOpenSchedule: () -> Unit, onOpenLeave: () -> Unit, onOpenFood: 
         // B. 卫星快捷入口（带同色光晕）
         item {
             SatelliteRow(
-                items = satellites,
+                items = shortcuts,
                 palette = palette,
-                onOpen = { s -> HOME_ENTRIES.firstOrNull { it.key == s.key }?.let(::openEntry) },
-                onEdit = { showEdit = true },
+                onOpen = { entry ->
+                    entry.trackOpen("home")
+                    opened = entry
+                },
+                onEdit = {
+                    opened = null
+                    showEdit = true
+                },
                 modifier = Modifier.padding(top = 4.dp),
             )
+        }
+        if (studyStart != null) {
+            item(key = "library-study") { StudyHomeCard(studyStart) { opened = AppCatalog.study } }
         }
         // C. 课程时间轴（今天没课时展示下一个上课日，与头图保持一致）
         item {
@@ -491,16 +408,11 @@ fun HomeScreen(onOpenSchedule: () -> Unit, onOpenLeave: () -> Unit, onOpenFood: 
         }
     }
 
-    openTarget?.let { target ->
-        CredentialHostDialog(
-            target = target,
-            onDismiss = { openTarget = null },
-        )
-    }
+    AppEntryHost(opened, onOpenLeave = onOpenLeave) { opened = null }
 
     if (showEdit) {
         EditEntriesDialog(
-            initiallyEnabled = enabledEntries,
+            initiallyEnabled = shortcuts.mapTo(mutableSetOf()) { it.key },
             onConfirm = { picked ->
                 enabledEntries = picked
                 HomePrefs.setEnabled(context, picked)
@@ -511,19 +423,14 @@ fun HomeScreen(onOpenSchedule: () -> Unit, onOpenLeave: () -> Unit, onOpenFood: 
     }
 }
 
-// ==================== A. 渐变头部 ====================
-
-
-// ==================== B. 快捷入口卡 ====================
-
-
-/** 编辑快捷入口弹窗：全候选复选，勾选 = 显示；确认写 HomePrefs */
+/** 先在弹窗里编辑副本。只有点「完成」才会改首页和持久化设置。 */
 @Composable
 private fun EditEntriesDialog(
     initiallyEnabled: Set<String>,
     onConfirm: (Set<String>) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val dark = isAppDarkTheme()
     var tempEnabled by remember { mutableStateOf(initiallyEnabled) }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -535,30 +442,28 @@ private fun EditEntriesDialog(
                     .verticalScroll(rememberScrollState()),
             ) {
                 Text(
-                    "取消勾选的入口将从首页隐藏，随时可以再打开。",
+                    "勾选常用功能放到首页，不影响「应用」页的排列和显示。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(8.dp))
-                HOME_ENTRIES.forEach { entry ->
+                AppCatalog.home.forEach { entry ->
                     val shown = entry.key in tempEnabled
                     Row(
                         Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 52.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .clickable {
-                                tempEnabled = if (shown) tempEnabled - entry.key else tempEnabled + entry.key
+                            .toggleable(value = shown, role = Role.Checkbox) { checked ->
+                                tempEnabled = if (checked) tempEnabled + entry.key else tempEnabled - entry.key
                             }
-                            .padding(vertical = 4.dp),
+                            .padding(horizontal = 4.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Checkbox(
-                            checked = shown,
-                            onCheckedChange = { v ->
-                                tempEnabled = if (v) tempEnabled + entry.key else tempEnabled - entry.key
-                            },
-                        )
-                        Text("${entry.emoji} ${entry.label}", style = MaterialTheme.typography.bodyMedium)
+                        Image(painterResource(entry.icon(dark)), null, Modifier.size(32.dp))
+                        Text(entry.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                        Checkbox(checked = shown, onCheckedChange = null)
                     }
                 }
             }

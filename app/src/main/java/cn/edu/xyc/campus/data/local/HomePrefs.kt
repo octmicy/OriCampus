@@ -5,8 +5,8 @@ import android.content.Context
 /**
  * 首页快捷入口显隐（启用集合）持久化。
  *
- * 首页提供 5 个快捷入口（图书馆电子证、请假申请、教务系统、学工系统、网络教学），
- * 用户可自定义显示哪些；启用集合以 SharedPreferences StringSet 存储。
+ * 首页候选由 AppCatalog 统一提供，旧版 5 项的 key 不变。新增入口需要手动勾选。
+ * 启用集合以 SharedPreferences StringSet 存储，不读取应用宫格的排序和隐藏设置。
  *
  * 语义：无记录（getEnabled 返回 null）= 用户从未自定义，调用方使用默认前 3 个
  * （见 [DEFAULT_ENTRIES]）；记录为空集 = 用户明确全部关闭（不删 key，与「从未自定义」区分）。

@@ -35,6 +35,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -50,13 +51,43 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import cn.edu.xyc.campus.data.local.CredStore
 import cn.edu.xyc.campus.data.remote.CampusHttp
 import cn.edu.xyc.campus.data.remote.CredentialTrace
 import cn.edu.xyc.campus.data.remote.LibraryCredentialProtocol
 import cn.edu.xyc.campus.data.remote.SessionStore
-import cn.edu.xyc.campus.data.local.CredStore
+import cn.edu.xyc.campus.study.awaitStudyDisplay
 import cn.edu.xyc.campus.ui.components.composeDragScroll
-import androidx.compose.runtime.DisposableEffect
+import kotlin.coroutines.resume
+import kotlinx.coroutines.suspendCancellableCoroutine
+
+/** 只检查官方电子证页面的展示状态。回传布尔值，不读取或保存码的内容。 */
+private suspend fun WebView.hasVisibleLibraryCodes(): Boolean {
+    if (!isShown) return false
+    val page = url ?: return false
+    val uri = Uri.parse(page)
+    if (uri.scheme != "https" || (uri.host != "findxyc.libsp.cn" && uri.host != "mfindxyc.libsp.cn")) return false
+    val ready = suspendCancellableCoroutine { continuation ->
+        evaluateJavascript(
+            """(function(){
+                if (location.hash.split('?')[0] !== '#/credential' || document.hidden || !document.body) return false;
+                var images = document.images, count = 0;
+                for (var i=0; i<images.length; i++) {
+                    var img = images[i];
+                    if (img.complete && img.naturalWidth && img.naturalHeight && img.offsetWidth && img.offsetHeight &&
+                        (img.src || '').indexOf('data:image/png;base64,') === 0 && getComputedStyle(img).visibility === 'visible') count++;
+                }
+                if (count < 2) return false;
+                var label = document.body.innerText;
+                return label.indexOf('电子证有效期') >= 0 && !/已过期|已失效|刷新失败|获取失败/.test(label);
+            })()""".trimIndent(),
+        ) { value -> if (continuation.isActive) continuation.resume(value == "true") }
+    }
+    return ready && isShown && page == url
+}
 
 /**
  * 应用内打开第三方系统：走门户跳转登录链（Cookie 由 CampusHttp 同步）。
@@ -70,6 +101,7 @@ internal fun AppWebViewDialog(
     name: String,
     url: String,
     finalHash: String? = null,
+    onCredentialShown: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -114,6 +146,20 @@ internal fun AppWebViewDialog(
         }
     }
     val handler = remember { Handler(Looper.getMainLooper()) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle, webView) {
+        if (onCredentialShown == null) return@LaunchedEffect
+        var delivered = false
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            if (!delivered) {
+                // 不等导航和借阅同步回调；恢复前台后，重新核验当前页面而非复用后台结果。
+                awaitStudyDisplay { webView.hasVisibleLibraryCodes() }
+                delivered = true
+                CredentialTrace.markWebReady()
+                onCredentialShown()
+            }
+        }
+    }
 
     /** 借阅同步：同源 fetch 借阅列表（jwtOpacAuth 会话）→ 落盘 → 临期通知 */
     fun syncBorrows(view: WebView) {
@@ -143,28 +189,10 @@ internal fun AppWebViewDialog(
         if (account.isNotBlank()) CredStore.saveLibraryAuth(account, auth)
     }
 
-    /** WebView 的路由先于码图就绪：轮询真实 <img> 的加载状态，只在双码和有效期文案都出现时记时。 */
-    fun watchCredentialRendered(view: WebView, attempt: Int = 0) {
-        if (attempt > 250) return
-        view.evaluateJavascript(
-            "(function(){try{var n=0,a=document.images||[];" +
-                "for(var i=0;i<a.length;i++){var m=a[i];if(m&&m.naturalWidth>0&&m.naturalHeight>0&&(m.src||'').indexOf('data:image/png;base64,')===0)n++;}" +
-                "return n>=2&&!!document.body&&document.body.innerText.indexOf('电子证有效期')>=0;" +
-                "}catch(e){return false;}})()",
-        ) { value ->
-            if (value == "true") {
-                CredentialTrace.markWebReady()
-            } else {
-                view.postDelayed({ watchCredentialRendered(view, attempt + 1) }, 40)
-            }
-        }
-    }
-
     val library = remember(webView) {
         LibraryNavigation(webView, handler, finalHash) {
             captureLibraryAuth(webView)
             syncBorrows(webView)
-            watchCredentialRendered(webView)
         }
     }
 

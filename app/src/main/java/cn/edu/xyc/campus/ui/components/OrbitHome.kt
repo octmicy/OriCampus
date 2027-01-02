@@ -1,18 +1,23 @@
 package cn.edu.xyc.campus.ui.components
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,12 +29,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.edu.xyc.campus.data.model.Course
 import cn.edu.xyc.campus.data.model.SectionTimes
+import cn.edu.xyc.campus.ui.AppEntry
 import cn.edu.xyc.campus.ui.theme.OrbitPalette
 import java.util.Calendar
 
@@ -51,12 +62,19 @@ fun OrbitCard(
     )
 }
 
-/** 卫星条：带头部图标与同色光晕的横向入口 */
+internal fun shortcutColumns(widthDp: Float, fontScale: Float, count: Int): Int {
+    if (count == 0) return 0
+    // 每格至少 64dp，并为五个 11sp 汉字和两侧内边距留出空间。
+    val minWidth = maxOf(64f, 55f * fontScale + 8f)
+    return (widthDp / minWidth).toInt().coerceIn(1, minOf(5, count))
+}
+
+/** 卫星条：根据可用宽度和字号换行。 */
 @Composable
-fun SatelliteRow(
-    items: List<SatelliteItem>,
+internal fun SatelliteRow(
+    items: List<AppEntry>,
     palette: OrbitPalette,
-    onOpen: (SatelliteItem) -> Unit,
+    onOpen: (AppEntry) -> Unit,
     onEdit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -66,64 +84,69 @@ fun SatelliteRow(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("快捷入口", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = palette.textPrimary)
             Text(
-                "编辑",
-                fontSize = 11.sp,
-                color = palette.accentStart,
+                "快捷入口",
+                modifier = Modifier.weight(1f),
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = palette.textPrimary,
+            )
+            Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(999.dp))
                     .clickable(onClick = onEdit)
+                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                     .padding(horizontal = 8.dp, vertical = 4.dp),
-            )
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("编辑", fontSize = 11.sp, color = palette.accentStart, textAlign = TextAlign.Center)
+            }
         }
-        Spacer(Modifier.height(10.dp))
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            items.forEach { item ->
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable { onOpen(item) }
-                        .padding(horizontal = 4.dp, vertical = 4.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Box(
-                            Modifier
-                                .size(44.dp)
-                                .background(
-                                    Brush.radialGradient(
-                                        listOf(item.halo.copy(alpha = 0.45f), Color.Transparent),
-                                    ),
-                                    CircleShape,
-                                ),
-                        )
-                        androidx.compose.foundation.Image(
-                            painter = androidx.compose.ui.res.painterResource(
-                                if (palette.isDark) item.iconDarkRes else item.iconRes,
-                            ),
-                            contentDescription = item.label,
-                            modifier = Modifier.size(40.dp),
-                        )
+        if (items.isNotEmpty()) {
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val columns = shortcutColumns(maxWidth.value, LocalDensity.current.fontScale, items.size)
+                Column {
+                    items.chunked(columns).forEach { row ->
+                        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                            row.forEach { item ->
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .clickable { onOpen(item) }
+                                        .padding(4.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier.size(44.dp).background(
+                                            Brush.radialGradient(
+                                                listOf(item.halo.copy(alpha = 0.45f), Color.Transparent),
+                                            ),
+                                            CircleShape,
+                                        ),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Image(painterResource(item.icon(palette.isDark)), null, Modifier.size(40.dp))
+                                    }
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        item.homeLabel,
+                                        modifier = Modifier.clearAndSetSemantics { contentDescription = item.label },
+                                        fontSize = 11.sp,
+                                        color = palette.textSecondary,
+                                        textAlign = TextAlign.Center,
+                                    )
+                                }
+                            }
+                            repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                        }
                     }
-                    Spacer(Modifier.height(4.dp))
-                    Text(item.label, fontSize = 11.sp, color = palette.textSecondary, maxLines = 1)
                 }
             }
         }
     }
 }
-
-data class SatelliteItem(
-    val key: String,
-    val label: String,
-    val iconRes: Int,
-    val iconDarkRes: Int,
-    val halo: Color,
-)
 
 /** 今日课程时间轴：左时间 / 中轴点 / 右课名，正在上的那节高亮 */
 @Composable

@@ -1,6 +1,6 @@
 {
-  "version": "0.5.9",
-  "url": "https://cnb.cool/OriCampus/OriCampus/-/releases/download/v0.5.9/oricampus-v0.5.9.apk",
-  "fallback_url": "https://github.com/octmicy/OriCampus/releases/download/v0.5.9/oricampus-v0.5.9.apk",
-  "notes": "图书馆电子证新增原生极速取码与自动换码，失败自动回退；统一保存登录票据并同步借阅数据"
+  "version": "0.5.10",
+  "url": "https://cnb.cool/OriCampus/OriCampus/-/releases/download/v0.5.10/oricampus-v0.5.10.apk",
+  "fallback_url": "https://github.com/octmicy/OriCampus/releases/download/v0.5.10/oricampus-v0.5.10.apk",
+  "notes": "新增图书馆学习足迹，可按两次亮码的间隔估算学习时长，查看周趋势和月历。首页快捷入口可选 11 项，保留原有勾选。修复刚启动时查询成绩可能一直加载的问题。"
 }

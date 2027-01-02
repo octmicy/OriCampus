@@ -111,6 +111,8 @@ data class CredentialTarget(
     val url: String,
     val finalHash: String? = null,
     val nativeAuth: LibraryAuth? = null,
+    // 桌面组件可以在旧弹窗未关闭时再次被点击。主动请求有新身份，重组和回退沿用原身份。
+    val openingId: String? = if (finalHash == CredentialLauncher.LIBRARY_ROUTE) java.util.UUID.randomUUID().toString() else null,
 )
 
 enum class CredentialRequestMode { AUTO, WEBVIEW, NATIVE, FALLBACK_PROBE }

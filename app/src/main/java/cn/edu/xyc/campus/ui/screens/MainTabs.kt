@@ -162,6 +162,7 @@ fun MainTabs(onLogout: () -> Unit) {
                             0 -> LeaveScreen()
                             1 -> ScheduleScreen()
                             2 -> HomeScreen(
+                                active = selected == page,
                                 onOpenSchedule = { selected = 1 },
                                 onOpenLeave = { selected = 0 },
                                 onOpenFood = {
@@ -170,6 +171,7 @@ fun MainTabs(onLogout: () -> Unit) {
                                 },
                             )
                             3 -> AppsScreen(
+                                active = selected == page,
                                 openFoodRequest = openFood,
                                 onOpenFoodHandled = { openFood = false },
                             )

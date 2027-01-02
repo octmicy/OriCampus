@@ -86,6 +86,8 @@ import kotlinx.coroutines.withContext
 internal fun LibraryCredentialDialog(
     auth: LibraryAuth,
     onDismiss: () -> Unit,
+    onCredentialShown: () -> Unit,
+    studyReceipt: @Composable () -> Unit,
     onFallback: (invalidateAuth: Boolean, reason: String) -> Unit,
 ) {
     val context = LocalContext.current
@@ -177,6 +179,13 @@ internal fun LibraryCredentialDialog(
         if (snapshot == null || !lifecycleState.isAtLeast(Lifecycle.State.STARTED)) {
             return@LaunchedEffect
         }
+        if (lifecycleState.isAtLeast(Lifecycle.State.RESUMED)) {
+            withFrameNanos { }
+            val visible = snapshot
+            if (visible != null && SystemClock.elapsedRealtime() - visible.fetchedAtMonoMs < LibraryCredentialProtocol.CODE_VALID_MS) {
+                onCredentialShown()
+            }
+        }
         while (currentCoroutineContext().isActive) {
             tick = SystemClock.elapsedRealtime()
             delay(500)
@@ -204,6 +213,7 @@ internal fun LibraryCredentialDialog(
                     snapshot != null -> NativeCredentialReady(
                         snapshot = snapshot!!,
                         remainingSec = remainingSec,
+                        studyReceipt = studyReceipt,
                     )
                     errorMessage != null -> NativeCredentialError(
                         message = errorMessage!!,
@@ -312,6 +322,7 @@ private fun NativeCredentialError(
 private fun NativeCredentialReady(
     snapshot: CredentialSnapshot,
     remainingSec: Int,
+    studyReceipt: @Composable () -> Unit,
 ) {
     Column(
         Modifier
@@ -380,6 +391,7 @@ private fun NativeCredentialReady(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
+        studyReceipt()
     }
 }
 

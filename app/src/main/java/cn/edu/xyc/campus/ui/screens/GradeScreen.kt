@@ -86,26 +86,14 @@ fun GradeScreen(onDismiss: (() -> Unit)? = null) {
     }
 
     LaunchedEffect(selXnm, termNo, reloadKey) {
-        val xqm = TermUtils.of(selXnm, termNo).xqm
-        val key = ScheduleCache.gradeKey(selXnm, xqm)
-        // 命中缓存零等待
-        ScheduleCache.gradeData[key]?.let {
-            grades = it
-            loading = false
-            return@LaunchedEffect
-        }
-        if (!ScheduleCache.tryMark(key)) return@LaunchedEffect
+        // 首页冷启动直达时，MainTabs 可能还在预取同一学期。与均分卡共用有界等待。
         loading = true
         error = null
-        when (val r = JwxtApi.getGrades(TermUtils.of(selXnm, termNo))) {
-            is JwxtResult.Ok -> {
-                ScheduleCache.gradeData[key] = r.data
-                grades = r.data
-            }
+        when (val r = loadTermGrades(TermUtils.of(selXnm, termNo))) {
+            is JwxtResult.Ok -> grades = r.data
             is JwxtResult.SessionExpired -> error = r.message
             is JwxtResult.Failed -> error = r.message
         }
-        ScheduleCache.unmark(key)
         loading = false
     }
 
@@ -325,32 +313,25 @@ private sealed interface AvgState {
  * 拉取单个学期成绩：先读 ScheduleCache 缓存，未命中走网络并回写缓存。
  * 同 key 请求已在途（如成绩列表数据流）时轮询等待其写缓存，超时则直取兜底。
  */
-private suspend fun loadTermGrades(term: TermUtils.Term): JwxtResult<List<GradeItem>> {
+internal suspend fun loadTermGrades(
+    term: TermUtils.Term,
+    fetch: suspend (TermUtils.Term) -> JwxtResult<List<GradeItem>> = JwxtApi::getGrades,
+): JwxtResult<List<GradeItem>> {
     val key = ScheduleCache.gradeKey(term.xnm, term.xqm)
-    // 命中缓存零等待
     ScheduleCache.gradeData[key]?.let { return JwxtResult.Ok(it) }
-    if (ScheduleCache.tryMark(key)) {
-        try {
-            val r = JwxtApi.getGrades(term)
-            if (r is JwxtResult.Ok) ScheduleCache.gradeData[key] = r.data
-            return r
-        } finally {
-            ScheduleCache.unmark(key)
+    val ownsRequest = ScheduleCache.tryMark(key)
+    if (!ownsRequest) {
+        // 沿用均分卡的 1.5 秒上限。预取失败或超时后自行请求，不释放别人的标记。
+        repeat(15) {
+            delay(100)
+            ScheduleCache.gradeData[key]?.let { return JwxtResult.Ok(it) }
         }
     }
-    // 同 key 请求已在途：短轮询等待其写缓存。上限由 5000ms 降为 1500ms，
-    // 避免平均学分绩卡片因等待他方请求而长时间停留在 loading。
-    var waited = 0
-    while (waited < 1500) {
-        delay(100)
-        ScheduleCache.gradeData[key]?.let { return JwxtResult.Ok(it) }
-        waited += 100
+    return try {
+        fetch(term).also { if (it is JwxtResult.Ok) ScheduleCache.gradeData[key] = it.data }
+    } finally {
+        if (ownsRequest) ScheduleCache.unmark(key)
     }
-    // 超时降级：不再阻塞等待，也不调用 tryMark（避免与他方在途请求争用 inFlight 造成死锁），
-    // 直接发起真实请求兜底（服务端幂等，重复请求无副作用），并回写缓存。
-    val r = JwxtApi.getGrades(term)
-    if (r is JwxtResult.Ok) ScheduleCache.gradeData[key] = r.data
-    return r
 }
 
 /**

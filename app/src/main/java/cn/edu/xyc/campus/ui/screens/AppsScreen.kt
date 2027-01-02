@@ -1,6 +1,5 @@
 package cn.edu.xyc.campus.ui.screens
 
-import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -28,7 +27,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import cn.edu.xyc.campus.ui.anim.staggeredAppear
 import cn.edu.xyc.campus.ui.components.OrbitLoading
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -39,7 +37,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -56,84 +53,33 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
-import cn.edu.xyc.campus.R
 import cn.edu.xyc.campus.data.local.AppGridPrefs
 import cn.edu.xyc.campus.data.local.ScheduleCache
-import cn.edu.xyc.campus.data.model.ThirdApp
 import cn.edu.xyc.campus.data.remote.PortalApi
-import cn.edu.xyc.campus.data.remote.CredentialLauncher
-import cn.edu.xyc.campus.data.remote.CredentialTarget
-import cn.edu.xyc.campus.data.remote.SessionStore
-import cn.edu.xyc.campus.data.remote.Telemetry
-import cn.edu.xyc.campus.data.remote.ticketUrl
+import cn.edu.xyc.campus.ui.AppCatalog
+import cn.edu.xyc.campus.ui.AppEntry
 import cn.edu.xyc.campus.ui.theme.isAppDarkTheme
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyGridState
-import kotlinx.coroutines.launch
-
-/** 应用白名单：门户名称 → 展示名 / 本地图标 /（可选）SPA 落地路由 */
-private data class AppEntry(
-    val portalName: String,   // 与门户 /app/getApplication 返回的 name 匹配，也作为排序/显隐的持久化 key
-    val label: String = portalName,
-    val iconRes: Int,
-    val iconDarkRes: Int = iconRes, // 深色模式用的同款图标（描边改浅色）
-    val finalHash: String? = null, // 应用内打开后 SPA 跳转的目标路由
-    val native: Boolean = false,   // 原生页面入口，不走门户/WebView
-    val comingSoon: Boolean = false, // 敬请期待占位：点击仅提示制作中
-)
-
-private val ALLOWED = listOf(
-    AppEntry("成绩查询", "成绩查询", R.drawable.app_grades, R.drawable.app_grades_dark, native = true),
-    AppEntry("综测计算", "综测计算", R.drawable.app_zongce, R.drawable.app_zongce_dark, native = true),
-    AppEntry("今天吃什么", "今天吃什么", R.drawable.app_food, R.drawable.app_food_dark, native = true),
-    AppEntry("教务系统", iconRes = R.drawable.app_jwxt, iconDarkRes = R.drawable.app_jwxt_dark),
-    AppEntry("我的图书馆", "图书馆电子证", R.drawable.app_library, R.drawable.app_library_dark, finalHash = cn.edu.xyc.campus.data.remote.CredentialLauncher.LIBRARY_ROUTE),
-    AppEntry("就业系统", iconRes = R.drawable.app_career, iconDarkRes = R.drawable.app_career_dark),
-    AppEntry("毕业生离校系统", iconRes = R.drawable.app_graduate, iconDarkRes = R.drawable.app_graduate_dark),
-    AppEntry("学工系统", iconRes = R.drawable.app_xg, iconDarkRes = R.drawable.app_xg_dark),
-    AppEntry("网络教学系统", iconRes = R.drawable.app_online, iconDarkRes = R.drawable.app_online_dark),
-)
-
-/**
- * 遥测用的稳定入口 key：英文、只增不改，中文名留给看板映射。
- * 入口增删时改这里，不要改词表里的旧值。
- */
-private fun telemetryKey(portalName: String): String = when (portalName) {
-    "成绩查询" -> "grades"
-    "综测计算" -> "zongce"
-    "今天吃什么" -> "food"
-    "教务系统" -> "jwxt"
-    "我的图书馆" -> "library"
-    "就业系统" -> "career"
-    "毕业生离校系统" -> "graduate"
-    "学工系统" -> "xg"
-    "网络教学系统" -> "online"
-    else -> "other"
-}
 
 @Composable
 fun AppsScreen(
+    active: Boolean,
     openFoodRequest: Boolean = false,
     onOpenFoodHandled: () -> Unit = {},
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     var loading by rememberSaveable { mutableStateOf(true) }
     var error by rememberSaveable { mutableStateOf<String?>(null) }
     var reloadKey by rememberSaveable { mutableStateOf(0) }
-    var openTarget by remember { mutableStateOf<CredentialTarget?>(null) }
-    var showZongce by remember { mutableStateOf(false) }
-    var showGrades by remember { mutableStateOf(false) }
-    var showFood by remember { mutableStateOf(false) }
+    var opened by remember(active) { mutableStateOf<AppEntry?>(null) }
 
     // 首页「今天吃什么」卡片：切到应用 tab 后直接把转盘页顶出来
     LaunchedEffect(openFoodRequest) {
         if (openFoodRequest) {
-            showFood = true
+            opened = AppCatalog.food
             onOpenFoodHandled()
         }
     }
@@ -151,33 +97,25 @@ fun AppsScreen(
         if (!ScheduleCache.tryMark("APPS")) return@LaunchedEffect
         loading = true
         error = null
-        PortalApi.getApplications()
-            .onSuccess { ScheduleCache.applications["APPS"] = it }
-            .onFailure { error = "加载失败: ${it.message}" }
-        ScheduleCache.unmark("APPS")
-        loading = false
+        try {
+            PortalApi.getApplications()
+                .onSuccess { ScheduleCache.applications["APPS"] = it }
+                .onFailure { error = "加载失败: ${it.message}" }
+        } finally {
+            ScheduleCache.unmark("APPS")
+            loading = false
+        }
     }
 
     val all = ScheduleCache.applications["APPS"].orEmpty()
-    // 白名单过滤 + 同名去重（教务系统两个入口优先 xyoauthlogin）+ 关联本地图标
-    // 综测为原生入口，不依赖门户数据，始终显示且排在最前
-    val apps = remember(all) {
-        ALLOWED.mapNotNull { entry ->
-            if (entry.native || entry.comingSoon) return@mapNotNull entry to null
-            // 电子证已经走固定官方深链，不再依赖门户应用列表；接口故障时入口仍应可用。
-            if (entry.portalName == CredentialLauncher.LIBRARY_PORTAL_NAME) return@mapNotNull entry to null
-            all.filter { it.name == entry.portalName && it.href.isNotBlank() }.let { candidates ->
-                candidates.firstOrNull { it.href.contains("xyoauthlogin") }
-                    ?: candidates.firstOrNull()
-            }?.let { app -> entry to app }
-        }
-    }
+    // 原生功能和电子证不依赖门户列表，其余入口只展示门户中可用的项目。
+    val apps = remember(all) { AppCatalog.availableGrid(all) }
 
     // 显示列表：过滤隐藏 → 按持久化顺序排（未记录顺序的新应用追加尾部，stable sort 保持相对次序）
     var displayApps by remember(apps, order, hidden) {
         mutableStateOf(
-            apps.filter { (e, _) -> e.portalName !in hidden }
-                .sortedBy { (e, _) -> order?.indexOf(e.portalName)?.takeIf { it >= 0 } ?: Int.MAX_VALUE },
+            apps.filter { it.portalName !in hidden }
+                .sortedBy { entry -> order?.indexOf(entry.portalName)?.takeIf { it >= 0 } ?: Int.MAX_VALUE },
         )
     }
 
@@ -200,7 +138,10 @@ fun AppsScreen(
                 style = MaterialTheme.typography.titleLarge,
             )
             Spacer(Modifier.weight(1f))
-            IconButton(onClick = { showVisibility = true }) {
+            IconButton(onClick = {
+                opened = null
+                showVisibility = true
+            }) {
                 Icon(
                     Icons.Rounded.Tune,
                     contentDescription = "应用显隐设置",
@@ -215,7 +156,7 @@ fun AppsScreen(
             modifier = Modifier.padding(horizontal = 16.dp),
         )
         when {
-            loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            loading && displayApps.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 OrbitLoading(size = 46.dp)
             }
             else -> {
@@ -253,57 +194,26 @@ fun AppsScreen(
                         horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
                         verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(16.dp),
                     ) {
-                        itemsIndexed(displayApps, key = { _, item -> item.first.portalName }) { index, item ->
-                            ReorderableItem(reorderableLazyGridState, key = item.first.portalName) { isDragging ->
+                        itemsIndexed(displayApps, key = { _, entry -> entry.portalName }) { index, entry ->
+                            ReorderableItem(reorderableLazyGridState, key = entry.portalName) { isDragging ->
                                 AppCell(
-                                    entry = item.first,
+                                    entry = entry,
                                     isDragging = isDragging,
                                     onClick = {
-                                        val (entry, app) = item
-                                        Telemetry.entryOpen(
-                                            entry = telemetryKey(entry.portalName),
-                                            kind = if (entry.native) "native" else "portal",
-                                            source = "grid",
-                                        )
-                                        when {
-                                            entry.comingSoon -> {
-                                                Toast.makeText(
-                                                    context,
-                                                    "该功能还在制作中，敬请期待 🍚",
-                                                    Toast.LENGTH_SHORT,
-                                                ).show()
-                                            }
-                                            entry.native -> when (entry.portalName) {
-                                                "综测计算" -> showZongce = true
-                                                "今天吃什么" -> showFood = true
-                                                else -> showGrades = true
-                                            }
-                                            entry.portalName == CredentialLauncher.LIBRARY_PORTAL_NAME -> {
-                                                scope.launch {
-                                                    val target = CredentialLauncher.resolveTarget(context)
-                                                    if (target != null) {
-                                                        openTarget = target
-                                                    } else {
-                                                        Toast.makeText(context, "暂无法打开，请稍后再试", Toast.LENGTH_SHORT).show()
-                                                    }
-                                                }
-                                            }
-                                            else -> app?.let {
-                                                openTarget = CredentialTarget(entry.label, it.ticketUrl(), entry.finalHash)
-                                            }
-                                        }
+                                        entry.trackOpen("grid")
+                                        opened = entry
                                     },
                                     // 长按启动拖拽；松手时把最终顺序落盘（随进程重建恢复）
                                     modifier = Modifier.staggeredAppear(index).longPressDraggableHandle(
+                                        // 门户列表未到齐时可直接点击本地功能，但不能把半份列表存为新顺序。
+                                        enabled = !loading,
                                         onDragStarted = {
                                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                         },
                                         onDragStopped = {
-                                            AppGridPrefs.setOrder(
-                                                context,
-                                                displayApps.map { it.first.portalName },
-                                            )
-                                            order = displayApps.map { it.first.portalName }
+                                            val updated = displayApps.map { it.portalName }
+                                            AppGridPrefs.setOrder(context, updated)
+                                            order = updated
                                         },
                                     ),
                                 )
@@ -315,46 +225,11 @@ fun AppsScreen(
         }
     }
 
-    openTarget?.let { target ->
-        CredentialHostDialog(
-            target = target,
-            onDismiss = { openTarget = null },
-        )
-    }
-
-    if (showZongce) {
-        ZongceScreen(onDismiss = { showZongce = false })
-    }
-
-    // 成绩查询（原底部 tab，现移入应用宫格全屏展示；返回按钮/系统返回键关闭）
-    if (showGrades) {
-        Dialog(
-            onDismissRequest = { showGrades = false },
-            properties = DialogProperties(usePlatformDefaultWidth = false),
-        ) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.background),
-            ) {
-                GradeScreen(onDismiss = { showGrades = false })
-            }
-        }
-    }
-
-    // 今天吃什么：全屏转盘（浅色暖砂 / 深色深瓷，跟随深浅色自动切换）
-    if (showFood) {
-        Dialog(
-            onDismissRequest = { showFood = false },
-            properties = DialogProperties(usePlatformDefaultWidth = false),
-        ) {
-            FoodPickerScreen(onDismiss = { showFood = false })
-        }
-    }
+    AppEntryHost(opened) { opened = null }
 
     if (showVisibility) {
         AppVisibilityDialog(
-            entries = apps.map { it.first },
+            entries = apps,
             initiallyHidden = hidden,
             onConfirm = { h ->
                 hidden = h
@@ -411,8 +286,8 @@ private fun AppCell(
             contentAlignment = Alignment.Center,
         ) {
             Image(
-                painter = androidx.compose.ui.res.painterResource(if (isAppDarkTheme()) entry.iconDarkRes else entry.iconRes),
-                contentDescription = entry.label,
+                painter = androidx.compose.ui.res.painterResource(entry.icon(isAppDarkTheme())),
+                contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
             )
         }
